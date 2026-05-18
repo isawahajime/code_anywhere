@@ -216,7 +216,9 @@ cmd_on() {
   local timer_note=""
   if [[ -n "$duration_sec" ]]; then
     local end_ts=$(( $(date +%s) + duration_sec ))
-    nohup bash -c "sleep $duration_sec && '$SCRIPT_PATH' off >/dev/null 2>&1" >/dev/null 2>&1 &
+    # Pass values as positional args (not interpolated into the script string),
+    # so paths containing quotes or spaces don't break the callback.
+    nohup bash -c 'sleep "$1" && "$2" off >/dev/null 2>&1' _ "$duration_sec" "$SCRIPT_PATH" >/dev/null 2>&1 &
     local tpid=$!
     echo "$tpid"    > "$TIMER_PID_FILE"
     echo "$end_ts"  > "$TIMER_END_FILE"
