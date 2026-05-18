@@ -5,7 +5,7 @@
 #
 # Usage:
 #   anywhere setup     one-time: install passwordless-sudo rule for pmset
-#   anywhere on        turn the mode ON
+#   anywhere on [DUR]  turn the mode ON (optional: auto-off after DUR, e.g. 30m, 2h, 90s)
 #   anywhere off       turn the mode OFF
 #   anywhere status    show current state
 #   anywhere tips      tethering / battery tips
@@ -15,9 +15,14 @@ set -euo pipefail
 
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/anywhere"
 PID_FILE="$STATE_DIR/caffeinate.pid"
+TIMER_PID_FILE="$STATE_DIR/timer.pid"
+TIMER_END_FILE="$STATE_DIR/timer.end"
 LOG_FILE="$STATE_DIR/anywhere.log"
 SUDOERS_FILE="/etc/sudoers.d/anywhere"
 PMSET="/usr/bin/pmset"
+
+# Resolve this script's absolute path so the timer watcher can call back into it.
+SCRIPT_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 
 mkdir -p "$STATE_DIR"
 
@@ -30,6 +35,52 @@ C_RESET=$'\033[0m'
 
 is_running() {
   [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null
+}
+
+is_timer_running() {
+  [[ -f "$TIMER_PID_FILE" ]] && kill -0 "$(cat "$TIMER_PID_FILE")" 2>/dev/null
+}
+
+# Parse "30s" / "30m" / "2h" / "1d" / "90" (bare = seconds) into integer seconds.
+# Prints the seconds on stdout; returns non-zero on bad input.
+parse_duration() {
+  local input="$1"
+  if [[ "$input" =~ ^([0-9]+)([smhd]?)$ ]]; then
+    local num="${BASH_REMATCH[1]}"
+    local unit="${BASH_REMATCH[2]:-s}"
+    case "$unit" in
+      s) echo "$num" ;;
+      m) echo $((num * 60)) ;;
+      h) echo $((num * 3600)) ;;
+      d) echo $((num * 86400)) ;;
+    esac
+  else
+    return 1
+  fi
+}
+
+# Human-readable duration: 3725 -> "1h2m"
+format_duration() {
+  local s="$1"
+  if (( s < 0 )); then s=0; fi
+  local h=$((s / 3600))
+  local m=$(((s % 3600) / 60))
+  local sec=$((s % 60))
+  if (( h > 0 )); then
+    printf '%dh%dm' "$h" "$m"
+  elif (( m > 0 )); then
+    printf '%dm%ds' "$m" "$sec"
+  else
+    printf '%ds' "$sec"
+  fi
+}
+
+# Kill any pending auto-off timer. Safe to call when none is running.
+kill_timer() {
+  if is_timer_running; then
+    kill "$(cat "$TIMER_PID_FILE")" 2>/dev/null || true
+  fi
+  rm -f "$TIMER_PID_FILE" "$TIMER_END_FILE"
 }
 
 is_disablesleep_on() {
@@ -121,15 +172,32 @@ cmd_teardown() {
 }
 
 cmd_on() {
-  if is_running && is_disablesleep_on; then
-    echo "${C_YELLOW}Anywhere mode is already ON${C_RESET} (PID $(cat "$PID_FILE"))"
-    return 0
+  local duration_arg="${1:-}"
+  local duration_sec=""
+  if [[ -n "$duration_arg" ]]; then
+    if ! duration_sec=$(parse_duration "$duration_arg"); then
+      echo "${C_RED}Invalid duration: '$duration_arg'${C_RESET}" >&2
+      echo "  ${C_DIM}Examples: 90s, 30m, 2h, 1d (bare number = seconds)${C_RESET}" >&2
+      return 1
+    fi
+    if (( duration_sec <= 0 )); then
+      echo "${C_RED}Duration must be > 0${C_RESET}" >&2
+      return 1
+    fi
   fi
 
   if ! sudoers_ok; then
     echo "${C_RED}Sudoers rule not configured.${C_RESET}" >&2
     echo "  ${C_DIM}Run once:${C_RESET} ${C_BOLD}anywhere setup${C_RESET}" >&2
     return 1
+  fi
+
+  # A new `anywhere on ...` always supersedes any pending auto-off timer.
+  kill_timer
+
+  if is_running && is_disablesleep_on && [[ -z "$duration_sec" ]]; then
+    echo "${C_YELLOW}Anywhere mode is already ON${C_RESET} (PID $(cat "$PID_FILE"))"
+    return 0
   fi
 
   if ! sudo -n "$PMSET" -a disablesleep 1 >/dev/null 2>&1; then
@@ -144,14 +212,31 @@ cmd_on() {
 
   local pid
   pid=$(cat "$PID_FILE")
-  echo "[$(date '+%Y-%m-%d %H:%M:%S')] ON  pid=$pid power=$(current_power_source)" >> "$LOG_FILE"
 
-  echo "${C_GREEN}${C_BOLD}Anywhere mode: ON${C_RESET}"
+  local timer_note=""
+  if [[ -n "$duration_sec" ]]; then
+    local end_ts=$(( $(date +%s) + duration_sec ))
+    nohup bash -c "sleep $duration_sec && '$SCRIPT_PATH' off >/dev/null 2>&1" >/dev/null 2>&1 &
+    local tpid=$!
+    echo "$tpid"    > "$TIMER_PID_FILE"
+    echo "$end_ts"  > "$TIMER_END_FILE"
+    disown "$tpid" 2>/dev/null || true
+    timer_note=" (auto-off in $(format_duration "$duration_sec"))"
+  fi
+
+  echo "[$(date '+%Y-%m-%d %H:%M:%S')] ON  pid=$pid power=$(current_power_source)${duration_sec:+ duration=${duration_sec}s}" >> "$LOG_FILE"
+
+  echo "${C_GREEN}${C_BOLD}Anywhere mode: ON${C_RESET}${timer_note}"
   echo "  ${C_DIM}PID:${C_RESET}         $pid"
   echo "  ${C_DIM}Power:${C_RESET}       $(current_power_source) ($(current_battery_pct))"
   echo "  ${C_DIM}Lid sleep:${C_RESET}   ${C_GREEN}disabled${C_RESET}"
   echo "  ${C_DIM}Idle sleep:${C_RESET}  ${C_GREEN}blocked${C_RESET}"
   echo "  ${C_DIM}Tether:${C_RESET}      $(tethering_hint)"
+  if [[ -n "$duration_sec" ]]; then
+    local end_human
+    end_human=$(date -r "$(cat "$TIMER_END_FILE")" '+%H:%M:%S')
+    echo "  ${C_DIM}Auto-off:${C_RESET}    ${C_GREEN}$(format_duration "$duration_sec")${C_RESET} ${C_DIM}(at $end_human)${C_RESET}"
+  fi
   echo
   echo "  ${C_DIM}Lid can now be closed. Works on battery.${C_RESET}"
   echo "  ${C_DIM}Run 'anywhere off' when you're done.${C_RESET}"
@@ -165,6 +250,9 @@ cmd_off() {
     echo "${C_YELLOW}Warning: lid-close sleep still disabled (sudoers not configured).${C_RESET}" >&2
     echo "  ${C_DIM}Manually run:${C_RESET} sudo $PMSET -a disablesleep 0" >&2
   fi
+
+  # Cancel any pending auto-off timer so it doesn't fire later.
+  kill_timer
 
   if is_running; then
     local pid
@@ -204,6 +292,14 @@ cmd_status() {
   echo "  ${C_DIM}Lid sleep:${C_RESET}   $lid_state"
   echo "  ${C_DIM}Tether:${C_RESET}      $(tethering_hint)"
   echo "  ${C_DIM}Sudoers:${C_RESET}     $sudoers_state"
+  if is_timer_running && [[ -f "$TIMER_END_FILE" ]]; then
+    local end_ts now remaining end_human
+    end_ts=$(cat "$TIMER_END_FILE")
+    now=$(date +%s)
+    remaining=$((end_ts - now))
+    end_human=$(date -r "$end_ts" '+%H:%M:%S')
+    echo "  ${C_DIM}Auto-off:${C_RESET}    ${C_GREEN}$(format_duration "$remaining") left${C_RESET} ${C_DIM}(at $end_human)${C_RESET}"
+  fi
 }
 
 cmd_tips() {
@@ -227,7 +323,7 @@ EOF
 }
 
 case "${1:-}" in
-  on)        cmd_on ;;
+  on)        cmd_on "${2:-}" ;;
   off)       cmd_off ;;
   status)    cmd_status ;;
   tips)      cmd_tips ;;
@@ -239,7 +335,7 @@ anywhere - keep your Mac running on the go (idle sleep + lid-close sleep blocked
 
 Usage:
   anywhere setup     one-time: install passwordless-sudo rule for pmset
-  anywhere on        turn the mode ON
+  anywhere on [DUR]  turn the mode ON (optional: auto-off after DUR, e.g. 30m, 2h, 90s)
   anywhere off       turn the mode OFF
   anywhere status    show current state
   anywhere tips      tethering / battery tips
