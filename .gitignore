@@ -3,3 +3,11 @@ CLAUDE.md
 
 # macOS
 .DS_Store
+
+# Desktop app (Tauri)
+app/node_modules/
+app/src-tauri/target/
+app/src-tauri/gen/
+
+# Claude Code session artifacts
+.claude/

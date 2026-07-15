@@ -1,0 +1,19 @@
+// Platform abstraction: each OS module exposes the same API surface.
+//
+//   KeepAwake::start()  -> blocks idle sleep while the value is alive (RAII)
+//   setup_done()        -> one-time privileged setup already installed?
+//   run_setup()         -> install it (prompts for admin rights ONCE)
+//   lid_disable()       -> stop the machine from sleeping when the lid closes
+//   lid_restore()       -> restore the user's original lid-close behavior
+//   lid_disabled()      -> current system truth (None = cannot determine)
+//   power_info()        -> (power source label, battery percent)
+
+#[cfg(target_os = "macos")]
+mod mac;
+#[cfg(target_os = "macos")]
+pub use mac::*;
+
+#[cfg(windows)]
+mod win;
+#[cfg(windows)]
+pub use win::*;

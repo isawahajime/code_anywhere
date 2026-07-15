@@ -1,16 +1,19 @@
+const platform = navigator.platform.toLowerCase();
+const ua = navigator.userAgent.toLowerCase();
+const isWindows = platform.includes("win") || ua.includes("windows");
+
+// Hero CTA: name the visitor's OS, land on the download section.
 const cta = document.querySelector("[data-os-cta]");
-
 if (cta) {
-  const platform = navigator.platform.toLowerCase();
-  const ua = navigator.userAgent.toLowerCase();
-  const isMac = platform.includes("mac");
-  const isWindows = platform.includes("win") || ua.includes("windows");
+  cta.textContent = isWindows ? "Windowsに入れる" : "Macに入れる";
+  cta.href = "#download";
+}
 
-  if (isMac) {
-    cta.textContent = "Mac版を無料で入れる";
-    cta.href = "https://github.com/tontiruu/code_anywhere/tree/main/mac";
-  } else if (isWindows) {
-    cta.textContent = "Windows版の設計を見る";
-    cta.href = "https://github.com/tontiruu/code_anywhere/tree/main/windows";
-  }
+// Download buttons: emphasize the visitor's OS, keep the other reachable.
+const macBtn = document.querySelector("[data-dl-mac]");
+const winBtn = document.querySelector("[data-dl-win]");
+if (macBtn && winBtn && isWindows) {
+  winBtn.classList.replace("ghost", "primary");
+  macBtn.classList.replace("primary", "ghost");
+  winBtn.parentElement.prepend(winBtn);
 }

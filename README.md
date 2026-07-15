@@ -7,8 +7,9 @@ Claude Code のような長時間タスクやビルドなどのバックグラ�
 
 | Platform | Status | Directory |
 |---|---|---|
-| macOS | ✅ Available | [`mac/`](mac/) |
-| Windows | 🧪 Implemented (実機検証中) | [`windows/`](windows/) |
+| macOS CLI + メニューバー | ✅ Available | [`mac/`](mac/) |
+| Windows CLI + トレイ | 🧪 Implemented (実機検証中) | [`windows/`](windows/) |
+| デスクトップアプリ (Mac/Win) | 🧪 Implemented (Tauri) | [`app/`](app/) |
 
 ## How it works
 
@@ -29,8 +30,9 @@ CLI に加えて、**メニューバー（Mac）/ タスクトレイ（Windows�
 
 ```
 code_anywhere/
-├── mac/          # macOS 版（CLI + SwiftBar メニューバープラグイン）
-├── windows/      # Windows 版（CLI + タスクトレイアプリ）
+├── app/          # デスクトップアプリ（Tauri — Mac/Windows 共通、GUI）
+├── mac/          # macOS CLI + SwiftBar メニューバープラグイン
+├── windows/      # Windows CLI + タスクトレイスクリプト
 ├── lp/           # ランディングページ（GitHub Pages で公開予定）
 └── docs/         # プロダクトビジョン・設計ドキュメント
 ```

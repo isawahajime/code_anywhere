@@ -70,5 +70,6 @@ GUI（メニューバー / トレイ）と CLI はどちらも同じ状態を操
 1. ~~Mac 版 CLI + SwiftBar メニューバー連携~~（済）
 2. ~~Windows 版 CLI（PowerShell）— スリープ抑止 + フタ閉じ対策~~（実装済み・実機検証中）
 3. ~~Windows 版タスクトレイ常駐~~（実装済み・実機検証中）
-4. LP 公開（GitHub Pages）・Releases 配布フロー整備
-5. インストーラ化（Mac: Homebrew Cask / Windows: winget or MSI）
+4. ~~デスクトップアプリ（Tauri・Mac/Windows 共通、`app/`）~~（実装済み・Windows は実機検証中）
+5. LP 公開（GitHub Pages)・Releases 配布フロー整備（GitHub Actions は設定済み: `v*` タグで両OSビルド）
+6. コード署名・公証（Mac: Developer ID / Windows: 署名証明書）

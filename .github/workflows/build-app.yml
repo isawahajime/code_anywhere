@@ -1,0 +1,88 @@
+# Builds the desktop app installers for macOS + Windows and uploads them as
+# workflow artifacts. Releases are published manually to the PUBLIC repo
+# (Qurio-Inc/anywhere-releases) so this source repo can stay private:
+#
+#   gh run download <run-id>
+#   gh release create -R Qurio-Inc/anywhere-releases vX.Y.Z \
+#     anywhere-mac.dmg anywhere-windows-setup.exe --title "anywhere vX.Y.Z"
+name: Build desktop app
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+
+      - name: Install frontend deps
+        run: npm install
+        working-directory: app
+
+      - name: Build app (universal)
+        run: npx tauri build --target universal-apple-darwin
+        working-directory: app
+
+      - name: Package designed DMG
+        run: |
+          export APP_BUNDLE="$PWD/app/src-tauri/target/universal-apple-darwin/release/bundle/macos/anywhere.app"
+          app/scripts/make-dmg.sh
+          cp app/src-tauri/target/release/bundle/dmg/anywhere_*.dmg anywhere-mac.dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anywhere-mac
+          path: anywhere-mac.dmg
+          if-no-files-found: error
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+
+      - name: Install frontend deps
+        run: npm install
+        working-directory: app
+
+      - name: Build app
+        run: npx tauri build
+        working-directory: app
+
+      - name: Collect installers with stable names
+        shell: pwsh
+        run: |
+          Copy-Item app/src-tauri/target/release/bundle/nsis/*-setup.exe anywhere-windows-setup.exe
+          Copy-Item app/src-tauri/target/release/bundle/msi/*.msi anywhere-windows.msi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anywhere-windows
+          path: |
+            anywhere-windows-setup.exe
+            anywhere-windows.msi
+          if-no-files-found: error

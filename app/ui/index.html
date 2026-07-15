@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>anywhere</title>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="ambient" id="ambient" aria-hidden="true"></div>
+  <div class="dragbar" data-tauri-drag-region></div>
+
+  <!-- ================ Onboarding (first launch) ================ -->
+  <section id="view-onboarding" class="view" hidden>
+    <div class="ob-aurora" aria-hidden="true">
+      <span class="blob a"></span>
+      <span class="blob b"></span>
+    </div>
+    <div class="ob-dust" aria-hidden="true">
+      <span></span><span></span><span></span><span></span><span></span>
+      <span></span><span></span><span></span><span></span><span></span>
+    </div>
+
+    <button class="ob-back" id="ob-back" aria-label="戻る">
+      <svg viewBox="0 0 20 20"><path d="M12.5 4.5 7 10l5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <button class="ob-skip" id="ob-skip">スキップ</button>
+
+    <div class="ob-scenes" id="ob-scenes">
+
+      <!-- Scene 1: the promise -->
+      <article class="ob-scene" data-scene="0">
+        <div class="ob-visual">
+          <div class="laptop" aria-hidden="true">
+            <span class="pulse-ring r1"></span>
+            <span class="pulse-ring r2"></span>
+            <div class="lid">
+              <div class="lid-front"><span class="screen-glow"></span></div>
+              <div class="lid-back">
+                <svg viewBox="0 0 100 100" class="bolt"><polygon points="58.5,4 24,56.5 45.5,56.5 41.5,96 76,43.5 54.5,43.5"/></svg>
+              </div>
+            </div>
+            <div class="laptop-base"></div>
+            <span class="seam-glow"></span>
+            <span class="laptop-shadow"></span>
+            <div class="pulse-bolt">
+              <svg viewBox="0 0 100 100" class="bolt"><polygon points="58.5,4 24,56.5 45.5,56.5 41.5,96 76,43.5 54.5,43.5"/></svg>
+            </div>
+          </div>
+        </div>
+        <p class="ob-kicker">anywhere へようこそ</p>
+        <h2 class="ob-title"><span class="line">フタを閉じても、</span><span class="line">作業は止まらない。</span></h2>
+        <p class="ob-sub">Claude Code も、ビルドも、ダウンロードも。<br>走らせたまま、そのまま外へ。</p>
+      </article>
+
+      <!-- Scene 2: one tap, try it -->
+      <article class="ob-scene" data-scene="1">
+        <div class="ob-visual">
+          <button class="demo-orb" id="demo-orb" aria-pressed="false" aria-label="デモを切り替え">
+            <span class="demo-face" aria-hidden="true"></span>
+            <svg viewBox="0 0 100 100" class="bolt" aria-hidden="true"><polygon points="58.5,4 24,56.5 45.5,56.5 41.5,96 76,43.5 54.5,43.5"/></svg>
+            <span class="orb-ping" id="demo-ping" aria-hidden="true"></span>
+          </button>
+          <p class="demo-status">スリープ　<span class="demo-value" id="demo-value">通常どおり</span></p>
+        </div>
+        <h2 class="ob-title"><span class="line">出かける前に、</span><span class="line">ひと押しだけ。</span></h2>
+        <p class="ob-sub">押した瞬間からスリープを止めます。<br>もう一度押せば、元通り。</p>
+        <p class="ob-hint">試しにタップしてみてください</p>
+      </article>
+
+      <!-- Scene 3: auto-off safety -->
+      <article class="ob-scene" data-scene="2">
+        <div class="ob-visual">
+          <div class="ring-demo" aria-hidden="true">
+            <svg viewBox="0 0 104 104" class="ob-ring">
+              <circle class="ob-ring-track" cx="52" cy="52" r="46"/>
+              <circle class="ob-ring-fill" cx="52" cy="52" r="46"/>
+            </svg>
+            <div class="ring-core">
+              <svg viewBox="0 0 100 100" class="bolt"><polygon points="58.5,4 24,56.5 45.5,56.5 41.5,96 76,43.5 54.5,43.5"/></svg>
+            </div>
+          </div>
+          <div class="ob-chips" aria-hidden="true">
+            <span class="ob-chip">30分</span>
+            <span class="ob-chip">1時間</span>
+            <span class="ob-chip">2時間</span>
+          </div>
+        </div>
+        <h2 class="ob-title"><span class="line">戻し忘れても、</span><span class="line">大丈夫。</span></h2>
+        <p class="ob-sub">自動OFFで、時間が来たら元の設定へ。<br>アプリを終了しても、必ず復元します。</p>
+      </article>
+
+      <!-- Scene 4: begin -->
+      <article class="ob-scene" data-scene="3">
+        <div class="ob-visual">
+          <div class="setup-mark" aria-hidden="true">
+            <svg viewBox="0 0 100 100" class="bolt"><polygon points="58.5,4 24,56.5 45.5,56.5 41.5,96 76,43.5 54.5,43.5"/></svg>
+          </div>
+        </div>
+        <h2 class="ob-title"><span class="line">さあ、どこへでも。</span></h2>
+        <p class="ob-sub">最後にひとつだけ、<br>スリープ設定を切り替える許可をください。</p>
+        <p class="ob-hint">必要なのは初回の 1 回だけ。いつでも元に戻せます。</p>
+      </article>
+
+    </div>
+
+    <div class="ob-footer">
+      <div class="ob-dots" id="ob-dots">
+        <span class="dot active"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span>
+      </div>
+      <button class="primary ob-next" id="ob-next">
+        <span class="label" id="ob-next-label">次へ</span>
+        <span class="spinner" aria-hidden="true"></span>
+      </button>
+    </div>
+  </section>
+
+  <!-- ================= Setup (fallback view) ================= -->
+  <section id="view-setup" class="view" hidden>
+    <div class="setup-stage">
+      <div class="setup-mark" aria-hidden="true">
+        <svg viewBox="0 0 100 100" class="bolt">
+          <polygon points="58.5,4 24,56.5 45.5,56.5 41.5,96 76,43.5 54.5,43.5" />
+        </svg>
+      </div>
+      <h1 class="setup-title">フタを閉じても、<br>作業は止まらない。</h1>
+      <p class="setup-lead">
+        Claude Code やビルドを走らせたまま、そのまま外へ。<br>
+        スリープ設定を切り替えるため、<wbr>初回のみ管理者権限が必要です。
+      </p>
+      <button id="btn-setup" class="primary">
+        <span class="label">セットアップする</span>
+        <span class="spinner" aria-hidden="true"></span>
+      </button>
+      <p class="setup-fine">必要なのは 1 回だけ。設定はいつでも元に戻せます。</p>
+    </div>
+  </section>
+
+  <!-- ==================== Main panel ===================== -->
+  <section id="view-main" class="view" hidden>
+    <div class="stage">
+      <div class="orb-area">
+        <div class="orb-halo" id="orb-halo" aria-hidden="true"></div>
+        <svg class="timer-ring" id="timer-ring" viewBox="0 0 176 176" aria-hidden="true">
+          <circle class="ring-track" cx="88" cy="88" r="84" />
+          <circle class="ring-fill" id="ring-fill" cx="88" cy="88" r="84" />
+        </svg>
+        <button id="orb" class="orb" aria-pressed="false" aria-label="Anywhere モードを切り替え">
+          <span class="orb-face" aria-hidden="true"></span>
+          <svg viewBox="0 0 100 100" class="bolt" aria-hidden="true">
+            <polygon points="58.5,4 24,56.5 45.5,56.5 41.5,96 76,43.5 54.5,43.5" />
+          </svg>
+          <span class="orb-ping" id="orb-ping" aria-hidden="true"></span>
+        </button>
+      </div>
+
+      <div class="state-block">
+        <h2 class="state-title" id="state-title">通常モード</h2>
+        <p class="state-sub" id="state-sub">フタを閉じると、いつも通りスリープします</p>
+        <p class="state-hint" id="state-hint">タップでON・バッテリーでも動作します</p>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="seg-row">
+        <span class="seg-label">自動OFF</span>
+        <div class="seg" id="seg" role="radiogroup" aria-label="自動OFFタイマー">
+          <span class="seg-thumb" id="seg-thumb" aria-hidden="true"></span>
+          <button class="seg-item selected" data-mins="0" role="radio" aria-checked="true">なし</button>
+          <button class="seg-item" data-mins="30" role="radio" aria-checked="false">30分</button>
+          <button class="seg-item" data-mins="60" role="radio" aria-checked="false">1時間</button>
+          <button class="seg-item" data-mins="120" role="radio" aria-checked="false">2時間</button>
+        </div>
+      </div>
+
+      <div class="details">
+        <div class="row">
+          <svg class="row-icon" viewBox="0 0 20 20" aria-hidden="true">
+            <rect x="2" y="6" width="13" height="8" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.5"/>
+            <path d="M17.2 8.6v2.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            <rect id="battery-level" x="4" y="8" width="9" height="4" rx="1" fill="currentColor"/>
+          </svg>
+          <span class="row-label">電源</span>
+          <span class="row-value" id="d-power">—</span>
+        </div>
+        <div class="row">
+          <svg class="row-icon" viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M4 6.5a1.5 1.5 0 0 1 1.5-1.5h9A1.5 1.5 0 0 1 16 6.5V12H4z" fill="none" stroke="currentColor" stroke-width="1.5"/>
+            <path d="M2.2 14.4h15.6l-1 1.6H3.2z" fill="currentColor"/>
+          </svg>
+          <span class="row-label">フタを閉じたとき</span>
+          <span class="row-value" id="d-lid">—</span>
+        </div>
+        <div class="row">
+          <svg class="row-icon" viewBox="0 0 20 20" aria-hidden="true">
+            <circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="1.5"/>
+            <path d="M10 6.2V10l2.6 1.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span class="row-label">自動OFF</span>
+          <span class="row-value" id="d-timer">なし</span>
+        </div>
+        <div class="row warn-row" id="warn-row" hidden>
+          <svg class="row-icon" viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M10 3 18 16.4H2z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+            <path d="M10 8.2v3.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            <circle cx="10" cy="14.1" r="0.9" fill="currentColor"/>
+          </svg>
+          <span class="row-label" id="warn-text">バッテリー残量が少なくなっています</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="main.js"></script>
+</body>
+</html>
