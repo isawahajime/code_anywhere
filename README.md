@@ -1,55 +1,41 @@
-# code_anywhere
+# anywhere
 
-A small CLI to keep your Mac (and any background processes like Claude Code)
-alive when you're on the move — **on battery, lid closed**, tethered to your phone.
+**Keep your laptop working on the go — on battery, lid closed, tethered to your phone.**
 
-## Why two mechanisms?
+Claude Code のような長時間タスクやビルドなどのバックグラウンド処理を、
+移動中（バッテリー駆動・フタを閉じた状態）でも止めずに動かし続けるためのツールです。
 
-macOS has two distinct sleep triggers:
+| Platform | Status | Directory |
+|---|---|---|
+| macOS | ✅ Available | [`mac/`](mac/) |
+| Windows | 🧪 Implemented (実機検証中) | [`windows/`](windows/) |
 
-| Trigger | Blocked by |
-|---|---|
-| Idle sleep (no input for X minutes) | `caffeinate -dimu` |
-| **Lid-close sleep** (you shut the lid) | `pmset -a disablesleep 1` |
+## How it works
 
-`caffeinate` alone is **not enough** — closing the lid still puts a MacBook
-to sleep on battery. `anywhere` handles both at once.
-
-## First-time setup
-
-`pmset` requires root. We install a tightly-scoped sudoers rule once so the
-toggle works without a password prompt afterward.
+どの OS でも同じコマンド体系で動きます:
 
 ```sh
-anywhere setup
-# ↑ enter your sudo password ONCE here
+anywhere setup     # one-time: permission setup
+anywhere on [DUR]  # turn ON (optional auto-off: 30m, 2h, ...)
+anywhere off       # turn OFF
+anywhere status    # show current state
 ```
 
-This creates `/etc/sudoers.d/anywhere` with a single rule that allows your
-user to run **only** `pmset -a disablesleep 0` and `pmset -a disablesleep 1`
-without password. Nothing else.
+CLI に加えて、**メニューバー（Mac）/ タスクトレイ（Windows）から
+ワンクリックで操作**できることを目指しています。
+プロダクトの方向性は [docs/VISION.md](docs/VISION.md) を参照してください。
 
-## Daily usage
+## Repository structure
 
-```sh
-anywhere on        # about to leave home / close the lid
-anywhere off       # back at the desk
-anywhere status    # is it on? power source? lid sleep state? tethering?
-anywhere tips      # iPhone / battery tips
+```
+code_anywhere/
+├── mac/          # macOS 版（CLI + SwiftBar メニューバープラグイン）
+├── windows/      # Windows 版（CLI + タスクトレイアプリ）
+├── lp/           # ランディングページ（GitHub Pages で公開予定）
+└── docs/         # プロダクトビジョン・設計ドキュメント
 ```
 
-## Files
+## Getting started
 
-- `anywhere.sh` — the script
-- Installed as `~/.local/bin/anywhere` (symlink to this script)
-- State: `~/.local/state/anywhere/` (PID + log)
-- Sudoers rule: `/etc/sudoers.d/anywhere` (created by `anywhere setup`)
-
-## Uninstall
-
-```sh
-anywhere teardown                       # remove sudoers rule
-rm ~/.local/bin/anywhere                # remove command symlink
-rm -rf ~/.local/state/anywhere          # remove state
-rm -rf ~/Documents/Github/code_anywhere # remove this directory
-```
+- **macOS**: [`mac/README.md`](mac/README.md) — インストール・セットアップ・使い方
+- **Windows**: [`windows/README.md`](windows/README.md) — セットアップ・使い方・テストチェックリスト

@@ -17,9 +17,14 @@ STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/anywhere"
 PID_FILE="$STATE_DIR/caffeinate.pid"
 TIMER_PID_FILE="$STATE_DIR/timer.pid"
 TIMER_END_FILE="$STATE_DIR/timer.end"
+LOCK_DIR="$STATE_DIR/lock"
 LOG_FILE="$STATE_DIR/anywhere.log"
 SUDOERS_FILE="/etc/sudoers.d/anywhere"
 PMSET="/usr/bin/pmset"
+
+# Cap auto-off duration at 30 days; beyond that, integer math in format_duration
+# can wrap and timer semantics get meaningless.
+MAX_DURATION_SEC=$((30 * 86400))
 
 # Resolve this script's absolute path so the timer watcher can call back into it.
 SCRIPT_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
@@ -76,11 +81,37 @@ format_duration() {
 }
 
 # Kill any pending auto-off timer. Safe to call when none is running.
+# Also kills the watcher's `sleep` child so it doesn't linger as an orphan.
 kill_timer() {
   if is_timer_running; then
-    kill "$(cat "$TIMER_PID_FILE")" 2>/dev/null || true
+    local tpid
+    tpid=$(cat "$TIMER_PID_FILE")
+    pkill -P "$tpid" 2>/dev/null || true
+    kill "$tpid" 2>/dev/null || true
   fi
   rm -f "$TIMER_PID_FILE" "$TIMER_END_FILE"
+}
+
+# Serialize cmd_on / cmd_off so concurrent invocations can't race on the
+# kill_timer → spawn → write-pid sequence (which leaks watchers).
+# Uses an atomic mkdir as a lockfile — works on macOS without flock(1).
+acquire_lock() {
+  local tries=50
+  while ! mkdir "$LOCK_DIR" 2>/dev/null; do
+    # If the holder is gone (crashed), break the lock.
+    if [[ -f "$LOCK_DIR/pid" ]] && ! kill -0 "$(cat "$LOCK_DIR/pid" 2>/dev/null)" 2>/dev/null; then
+      rm -rf "$LOCK_DIR"
+      continue
+    fi
+    ((tries--)) || { echo "${C_RED}Could not acquire lock at $LOCK_DIR${C_RESET}" >&2; return 1; }
+    sleep 0.1
+  done
+  echo "$$" > "$LOCK_DIR/pid"
+  trap 'release_lock' EXIT INT TERM
+}
+
+release_lock() {
+  rm -rf "$LOCK_DIR"
 }
 
 is_disablesleep_on() {
@@ -184,6 +215,10 @@ cmd_on() {
       echo "${C_RED}Duration must be > 0${C_RESET}" >&2
       return 1
     fi
+    if (( duration_sec > MAX_DURATION_SEC )); then
+      echo "${C_RED}Duration too large (max $(format_duration "$MAX_DURATION_SEC"))${C_RESET}" >&2
+      return 1
+    fi
   fi
 
   if ! sudoers_ok; then
@@ -192,11 +227,22 @@ cmd_on() {
     return 1
   fi
 
-  # A new `anywhere on ...` always supersedes any pending auto-off timer.
-  kill_timer
+  acquire_lock || return 1
+
+  # Only replace the timer when a new duration is given. Bare `on` should
+  # not silently cancel a pending auto-off (surprising side effect).
+  if [[ -n "$duration_sec" ]]; then
+    kill_timer
+  fi
 
   if is_running && is_disablesleep_on && [[ -z "$duration_sec" ]]; then
-    echo "${C_YELLOW}Anywhere mode is already ON${C_RESET} (PID $(cat "$PID_FILE"))"
+    local timer_state=""
+    if is_timer_running && [[ -f "$TIMER_END_FILE" ]]; then
+      local remaining
+      remaining=$(( $(cat "$TIMER_END_FILE") - $(date +%s) ))
+      timer_state=" ${C_DIM}(auto-off in $(format_duration "$remaining"))${C_RESET}"
+    fi
+    echo "${C_YELLOW}Anywhere mode is already ON${C_RESET} (PID $(cat "$PID_FILE"))${timer_state}"
     return 0
   fi
 
@@ -216,7 +262,9 @@ cmd_on() {
   local timer_note=""
   if [[ -n "$duration_sec" ]]; then
     local end_ts=$(( $(date +%s) + duration_sec ))
-    nohup bash -c "sleep $duration_sec && '$SCRIPT_PATH' off >/dev/null 2>&1" >/dev/null 2>&1 &
+    # Pass values as positional args (not interpolated into the script string),
+    # so paths containing quotes or spaces don't break the callback.
+    nohup bash -c 'sleep "$1" && "$2" off >/dev/null 2>&1' _ "$duration_sec" "$SCRIPT_PATH" >/dev/null 2>&1 &
     local tpid=$!
     echo "$tpid"    > "$TIMER_PID_FILE"
     echo "$end_ts"  > "$TIMER_END_FILE"
@@ -243,6 +291,8 @@ cmd_on() {
 }
 
 cmd_off() {
+  acquire_lock || return 1
+
   # Always try to revert pmset, even if no PID — pmset is idempotent.
   if sudoers_ok; then
     sudo -n "$PMSET" -a disablesleep 0 >/dev/null 2>&1 || true
