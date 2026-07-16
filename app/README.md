@@ -56,7 +56,76 @@ Windows 版のビルドは GitHub Actions（`.github/workflows/build-app.yml`）
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
+## macOS コード署名・公証（Gatekeeper 警告の解消）
+
+GitHub Actions（`.github/workflows/build-app.yml`）は下記の Secrets が設定されていると
+自動で「署名 → 公証（notarization）→ ステープル」まで行い、警告なしで開ける DMG を出力する。
+Secrets 未設定の場合は従来どおり未署名ビルドになる（警告あり）。
+
+### 1. Developer ID Application 証明書を入手（1回だけ）
+
+会社の Apple Developer アカウント（Team）で発行する。**Developer ID 証明書を作成できるのは
+Account Holder のみ**（Account Holder が Admin に権限を付与することも可能）。
+
+1. 自分の Mac の「キーチェーンアクセス」→ 証明書アシスタント → 認証局に証明書を要求 →
+   「ディスクに保存」で CSR（`.certSigningRequest`）を作成
+2. CSR を Account Holder に渡し、[developer.apple.com/account/resources/certificates](https://developer.apple.com/account/resources/certificates/list)
+   で **Developer ID Application** 証明書を発行してもらう
+3. 発行された `.cer` を自分の Mac でダブルクリックしてキーチェーンに取り込む
+   （手順1と同じ Mac で行うこと。秘密鍵とペアになる）
+4. キーチェーンアクセスで該当証明書を右クリック → 書き出し → `.p12`（パスワード付き）
+
+会社が既に Developer ID Application 証明書を運用していれば、その `.p12` をもらうだけでよい。
+
+### 2. 公証用の認証情報を入手（どちらか一方）
+
+- **App Store Connect API キー（推奨・CI 向き）**: Admin に
+  App Store Connect → ユーザとアクセス → 統合（Integrations）→ App Store Connect API で
+  「Developer」アクセスのチーム キーを発行してもらう。**Key ID / Issuer ID / `.p8` ファイル**の3点。
+- **Apple ID + アプリ用パスワード**: 自分の Apple ID がチームに Developer 以上のロールで
+  所属していれば使える。[account.apple.com](https://account.apple.com) → サインインとセキュリティ →
+  アプリ用パスワード で発行。加えて Team ID（developer.apple.com の Membership details に記載、英数10桁）。
+
+### 3. GitHub Secrets を設定
+
+リポジトリの Settings → Secrets and variables → Actions → New repository secret:
+
+| Secret | 値 |
+|---|---|
+| `APPLE_CERTIFICATE` | `.p12` の base64（`base64 -i cert.p12 \| pbcopy`） |
+| `APPLE_CERTIFICATE_PASSWORD` | `.p12` のパスワード |
+| `APPLE_SIGNING_IDENTITY` | `Developer ID Application: 会社名 (TEAMID)`（取り込み後に `security find-identity -v -p codesigning` で正確な文字列を確認） |
+
+公証は下記のどちらか一式:
+
+| API キー方式 | Apple ID 方式 |
+|---|---|
+| `APPLE_API_KEY`（Key ID） | `APPLE_ID`（Apple ID のメールアドレス） |
+| `APPLE_API_ISSUER`（Issuer ID） | `APPLE_PASSWORD`（アプリ用パスワード） |
+| `APPLE_API_KEY_CONTENT`（`.p8` の中身全文） | `APPLE_TEAM_ID`（Team ID） |
+
+### 4. 確認
+
+タグ push（または workflow_dispatch）でビルドし、出来上がった DMG で:
+
+```sh
+spctl -a -t open --context context:primary-signature -v anywhere-mac.dmg
+# → accepted / source=Notarized Developer ID なら OK
+```
+
+ローカルで署名付きビルドを作る場合は、`.p12` を取り込んだ Mac で:
+
+```sh
+export APPLE_SIGNING_IDENTITY="Developer ID Application: 会社名 (TEAMID)"
+npx tauri build --bundles app
+scripts/make-dmg.sh
+codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" <DMG>
+xcrun notarytool submit <DMG> --apple-id <APPLE_ID> --password <アプリ用PW> --team-id <TEAMID> --wait
+xcrun stapler staple <DMG>
+```
+
 ## 未検証事項
 
 - Windows 実機での動作（UAC フロー・Scheduled Task・トレイ）
-- コード署名 / 公証（未設定。配布時に Gatekeeper / SmartScreen の警告が出る）
+- Windows のコード署名（未設定。SmartScreen の警告が出る）
+- macOS の署名・公証は CI 実装済みだが Secrets 未設定（上記手順で証明書入手後に有効化）

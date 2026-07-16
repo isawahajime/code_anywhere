@@ -5,6 +5,16 @@
 #   gh run download <run-id>
 #   gh release create -R Qurio-Inc/anywhere-releases vX.Y.Z \
 #     anywhere-mac.dmg anywhere-windows-setup.exe --title "anywhere vX.Y.Z"
+#
+# macOS signing & notarization (skipped when secrets are absent — the build
+# then produces an unsigned DMG that triggers Gatekeeper warnings):
+#   APPLE_CERTIFICATE          base64 of the Developer ID Application .p12
+#   APPLE_CERTIFICATE_PASSWORD password of that .p12
+#   APPLE_SIGNING_IDENTITY     e.g. "Developer ID Application: Qurio Inc. (TEAMID)"
+# and ONE of the two notarization credential sets:
+#   APPLE_API_KEY / APPLE_API_ISSUER / APPLE_API_KEY_CONTENT   (App Store Connect API key — preferred)
+#   APPLE_ID / APPLE_PASSWORD / APPLE_TEAM_ID                  (Apple ID + app-specific password)
+# See app/README.md for the one-time setup with the company developer account.
 name: Build desktop app
 
 on:
@@ -15,6 +25,8 @@ on:
 jobs:
   build-macos:
     runs-on: macos-latest
+    env:
+      HAS_SIGNING_CERT: ${{ secrets.APPLE_CERTIFICATE != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -34,15 +46,64 @@ jobs:
         run: npm install
         working-directory: app
 
+      - name: Import Developer ID certificate
+        if: env.HAS_SIGNING_CERT == 'true'
+        uses: apple-actions/import-codesign-certs@v3
+        with:
+          p12-file-base64: ${{ secrets.APPLE_CERTIFICATE }}
+          p12-password: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+
+      # Only the .app bundle — the DMG is assembled by make-dmg.sh below.
+      # With APPLE_SIGNING_IDENTITY set, tauri codesigns the app (hardened
+      # runtime + timestamp); notarization happens once, on the final DMG.
       - name: Build app (universal)
-        run: npx tauri build --target universal-apple-darwin
         working-directory: app
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          [ -n "$APPLE_SIGNING_IDENTITY" ] || unset APPLE_SIGNING_IDENTITY
+          npx tauri build --target universal-apple-darwin --bundles app
 
       - name: Package designed DMG
         run: |
           export APP_BUNDLE="$PWD/app/src-tauri/target/universal-apple-darwin/release/bundle/macos/anywhere.app"
           app/scripts/make-dmg.sh
           cp app/src-tauri/target/release/bundle/dmg/anywhere_*.dmg anywhere-mac.dmg
+
+      # Notarizing the DMG also registers tickets for the nested .app, so the
+      # dragged-out app passes Gatekeeper too. Stapling makes it work offline.
+      - name: Sign, notarize, and staple DMG
+        if: env.HAS_SIGNING_CERT == 'true'
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_CONTENT: ${{ secrets.APPLE_API_KEY_CONTENT }}
+        run: |
+          codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" anywhere-mac.dmg
+
+          if [ -n "$APPLE_API_KEY" ]; then
+            echo "$APPLE_API_KEY_CONTENT" > AuthKey.p8
+            auth=(--key AuthKey.p8 --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER")
+          else
+            auth=(--apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID")
+          fi
+
+          submission=$(xcrun notarytool submit anywhere-mac.dmg "${auth[@]}" --wait --output-format json)
+          echo "$submission"
+          id=$(echo "$submission" | jq -r .id)
+          status=$(echo "$submission" | jq -r .status)
+          if [ "$status" != "Accepted" ]; then
+            xcrun notarytool log "$id" "${auth[@]}"
+            exit 1
+          fi
+          rm -f AuthKey.p8
+
+          xcrun stapler staple anywhere-mac.dmg
+          spctl -a -t open --context context:primary-signature -v anywhere-mac.dmg
 
       - uses: actions/upload-artifact@v4
         with:
