@@ -480,9 +480,19 @@ fn apply_lid(mode: &str) -> Result<(), String> {
             // record the Windows default so OFF still has somewhere to return
             // to.
             if !backup.exists() {
-                let (ac, dc) = read_lid_action().unwrap_or((LID_SLEEP, LID_SLEEP));
+                // Which branch this takes is the single most useful fact when
+                // diagnosing a machine we cannot reach, so it is spelled out.
+                let (ac, dc) = match read_lid_action() {
+                    Some(pair) => {
+                        log(&format!("ADMIN lid backup saved from the system (ac={} dc={})", pair.0, pair.1));
+                        pair
+                    }
+                    None => {
+                        log("ADMIN lid action is unreadable on this machine — backing up the Windows default (sleep)");
+                        (LID_SLEEP, LID_SLEEP)
+                    }
+                };
                 save_backup(&backup, ac, dc)?;
-                log(&format!("ADMIN lid backup saved (ac={ac} dc={dc})"));
             }
             write_lid_action(LID_DO_NOTHING, LID_DO_NOTHING)?;
             log("ADMIN lid override applied");

@@ -97,6 +97,19 @@ jobs:
           if (Test-Path "$env:LOCALAPPDATA\anywhere\lid-backup.json") { throw "the backup was not consumed" }
           exit 0
 
+      # main.rs gained an early `handle_cli()` branch; a mistake there would
+      # make the app exit (or never start) on a normal double-click.
+      - name: A normal launch still starts the app
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path app/src-tauri/target/debug/anywhere-app.exe
+          $p = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 10
+          if ($p.HasExited) { throw "the app exited on a normal launch (code $($p.ExitCode))" }
+          "still running after 10s: pid $($p.Id)"
+          Stop-Process -Id $p.Id -Force
+          exit 0
+
       - name: App log
         if: always()
         shell: pwsh
