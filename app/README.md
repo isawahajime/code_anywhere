@@ -52,6 +52,12 @@ Constrained Language Mode、AV の「アプリが PowerShell を起動」検知�
   しない、という詰み方をした（`/setacvalueindex` は成功するので抑止だけは効く）
 - 状態が読めない場合はバックアップファイルの有無で ON と判定する。
   「読めない ＝ OFF」にすると、上と同じ詰み方に戻るため
+
+CI の Windows ランナーがちょうどこの「powercfg が LIDACTION を返さない」環境で、
+`powercfg /query SCHEME_CURRENT SUB_BUTTONS LIDACTION` は電源スキーム名しか出力
+しないのに、電源API は同じマシンで値を正しく返す（スモークテストのログ
+`ADMIN lid backup saved from the system (ac=1 dc=1)` で確認できる）。
+この差がそのまま今回の不具合の中身なので、テキスト解析には戻さないこと。
 - タスクが動かない環境では、その場で UAC を出す直接昇格にフォールバックする
 - 各ステップは `%LOCALAPPDATA%\anywhere\anywhere.log` に記録される
 
