@@ -17,9 +17,18 @@ to sleep on battery. `anywhere` handles both at once.
 
 ## Install
 
+From this `mac/` directory:
+
 ```sh
+mkdir -p ~/.local/bin
 ln -s "$(pwd)/anywhere.sh" ~/.local/bin/anywhere
 ```
+
+Make sure `~/.local/bin` is on your `PATH` (add
+`export PATH="$HOME/.local/bin:$PATH"` to your shell profile if not).
+
+Note: the auto-off timer (`anywhere on 2h`) calls back through this symlink,
+so moving or deleting it breaks any pending timer.
 
 ## First-time setup
 
@@ -64,7 +73,11 @@ Install: copy (or symlink) the script into your SwiftBar plugins folder.
 ## Uninstall
 
 ```sh
+anywhere off                            # make sure lid-close sleep is restored
 anywhere teardown                       # remove sudoers rule
 rm ~/.local/bin/anywhere                # remove command symlink
 rm -rf ~/.local/state/anywhere          # remove state
 ```
+
+If you installed the SwiftBar plugin, also remove `anywhere.10s.sh` from your
+SwiftBar plugins folder.

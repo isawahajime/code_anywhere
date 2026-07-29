@@ -22,8 +22,8 @@ LOG_FILE="$STATE_DIR/anywhere.log"
 SUDOERS_FILE="/etc/sudoers.d/anywhere"
 PMSET="/usr/bin/pmset"
 
-# Cap auto-off duration at 30 days; beyond that, integer math in format_duration
-# can wrap and timer semantics get meaningless.
+# Sanity cap for auto-off duration: beyond 30 days a timer is almost
+# certainly a typo (e.g. "300h" for "30m").
 MAX_DURATION_SEC=$((30 * 86400))
 
 # Resolve this script's absolute path so the timer watcher can call back into it.
@@ -38,12 +38,26 @@ C_DIM=$'\033[2m'
 C_BOLD=$'\033[1m'
 C_RESET=$'\033[0m'
 
+# True if $1 is a live PID whose command name ends with $2. Guards against
+# PID reuse (e.g. after a reboot a stale pid file could point at — or worse,
+# kill — an unrelated process).
+pid_is() {
+  local pid="$1" name="$2"
+  [[ "$(ps -p "$pid" -o comm= 2>/dev/null)" == *"$name" ]]
+}
+
 is_running() {
-  [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null
+  local pid
+  [[ -f "$PID_FILE" ]] || return 1
+  pid=$(cat "$PID_FILE")
+  pid_is "$pid" caffeinate
 }
 
 is_timer_running() {
-  [[ -f "$TIMER_PID_FILE" ]] && kill -0 "$(cat "$TIMER_PID_FILE")" 2>/dev/null
+  local tpid
+  [[ -f "$TIMER_PID_FILE" ]] || return 1
+  tpid=$(cat "$TIMER_PID_FILE")
+  pid_is "$tpid" bash
 }
 
 # Parse "30s" / "30m" / "2h" / "1d" / "90" (bare = seconds) into integer seconds.
@@ -53,6 +67,7 @@ parse_duration() {
   if [[ "$input" =~ ^([0-9]+)([smhd]?)$ ]]; then
     local num="${BASH_REMATCH[1]}"
     local unit="${BASH_REMATCH[2]:-s}"
+    num=$((10#$num))  # force base-10 so a leading zero ("010m") isn't octal
     case "$unit" in
       s) echo "$num" ;;
       m) echo $((num * 60)) ;;
@@ -96,7 +111,7 @@ kill_timer() {
 # kill_timer → spawn → write-pid sequence (which leaks watchers).
 # Uses an atomic mkdir as a lockfile — works on macOS without flock(1).
 acquire_lock() {
-  local tries=50
+  local tries=50  # 50 × 0.1s = 5s timeout
   while ! mkdir "$LOCK_DIR" 2>/dev/null; do
     # If the holder is gone (crashed), break the lock.
     if [[ -f "$LOCK_DIR/pid" ]] && ! kill -0 "$(cat "$LOCK_DIR/pid" 2>/dev/null)" 2>/dev/null; then
@@ -107,7 +122,9 @@ acquire_lock() {
     sleep 0.1
   done
   echo "$$" > "$LOCK_DIR/pid"
-  trap 'release_lock' EXIT INT TERM
+  trap 'release_lock' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 }
 
 release_lock() {
@@ -125,7 +142,10 @@ current_power_source() {
 }
 
 current_battery_pct() {
-  pmset -g batt | grep -Eo '[0-9]+%' | head -1
+  # Desktop Macs report no battery — fall back to "n/a" instead of "".
+  local pct
+  pct=$(pmset -g batt | grep -Eo '[0-9]+%' | head -1 || true)
+  echo "${pct:-n/a}"
 }
 
 tethering_hint() {
@@ -140,13 +160,10 @@ tethering_hint() {
 }
 
 sudoers_ok() {
-  # The sudoers rule only whitelists `pmset -a disablesleep 0|1`, so we must
-  # test with one of those exact commands. We re-apply the current value
-  # (idempotent no-op) just to verify passwordless access works.
-  local current
-  current=$(pmset -g | awk '/SleepDisabled/{print $2; exit}')
-  current="${current:-0}"
-  sudo -n "$PMSET" -a disablesleep "$current" >/dev/null 2>&1
+  # Ask sudo whether the whitelisted command would be allowed passwordless
+  # (`sudo -l command`), WITHOUT running it — this is called from read-only
+  # paths like `status`, which must never write power settings.
+  sudo -n -l "$PMSET" -a disablesleep 1 >/dev/null 2>&1
 }
 
 cmd_setup() {
@@ -166,7 +183,8 @@ cmd_setup() {
   echo "You will be prompted for your sudo password ONCE."
   echo
 
-  local tmpfile
+  # Not `local`: the single-quoted EXIT trap expands after this function has
+  # returned, in global scope — a local would be unbound there under `set -u`.
   tmpfile=$(mktemp)
   trap 'rm -f "$tmpfile"' EXIT
 
@@ -183,7 +201,9 @@ EOF
 
   sudo install -m 0440 -o root -g wheel "$tmpfile" "$SUDOERS_FILE"
 
-  if sudo -n "$PMSET" -a disablesleep 0 2>/dev/null; then
+  # Verify with `sudo -l` (a dry check) rather than by running pmset — running
+  # `disablesleep 0` here would silently switch the mode off if it was ON.
+  if sudoers_ok; then
     echo "${C_GREEN}${C_BOLD}✓ Setup complete${C_RESET}"
     echo "  ${C_DIM}You can now run 'anywhere on' / 'anywhere off' without a password.${C_RESET}"
   else
@@ -263,8 +283,11 @@ cmd_on() {
   if [[ -n "$duration_sec" ]]; then
     local end_ts=$(( $(date +%s) + duration_sec ))
     # Pass values as positional args (not interpolated into the script string),
-    # so paths containing quotes or spaces don't break the callback.
-    nohup bash -c 'sleep "$1" && "$2" off >/dev/null 2>&1' _ "$duration_sec" "$SCRIPT_PATH" >/dev/null 2>&1 &
+    # so paths containing quotes or spaces don't break the callback. If the
+    # callback fails (script moved, lock timeout), log it — a silent failure
+    # here means lid-close sleep stays disabled with no trace.
+    # shellcheck disable=SC2016
+    nohup bash -c 'sleep "$1" && { "$2" off >/dev/null 2>&1 || printf "[%s] auto-off callback FAILED (%s off)\n" "$(date "+%Y-%m-%d %H:%M:%S")" "$2" >> "$3"; }' _ "$duration_sec" "$SCRIPT_PATH" "$LOG_FILE" >/dev/null 2>&1 &
     local tpid=$!
     echo "$tpid"    > "$TIMER_PID_FILE"
     echo "$end_ts"  > "$TIMER_END_FILE"

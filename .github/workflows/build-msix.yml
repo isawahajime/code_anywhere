@@ -1,0 +1,61 @@
+# Builds the Store-ready MSIX on a Windows runner, so no local Windows
+# machine is needed for packaging. Trigger it manually from the Actions tab
+# (Run workflow) with the identity values from Partner Center:
+#   (your app) > Product management > Product identity
+name: Build MSIX
+
+on:
+  workflow_dispatch:
+    inputs:
+      identity_name:
+        description: 'Package/Identity/Name (from Partner Center)'
+        required: true
+      publisher:
+        description: 'Package/Identity/Publisher (CN=... from Partner Center)'
+        required: true
+      publisher_display_name:
+        description: 'Package/Properties/PublisherDisplayName'
+        required: true
+      version:
+        description: 'Package version (4th part must be 0)'
+        required: true
+        default: '1.0.0.0'
+      display_name:
+        description: 'Reserved app name in Partner Center'
+        required: true
+        default: 'Anywhere for windows'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Inputs go through the environment rather than being interpolated into
+      # the script text, so a value containing quotes or backticks cannot turn
+      # into shell code.
+      - name: Build MSIX
+        shell: pwsh
+        env:
+          IDENTITY_NAME: ${{ inputs.identity_name }}
+          PUBLISHER: ${{ inputs.publisher }}
+          PUBLISHER_DISPLAY_NAME: ${{ inputs.publisher_display_name }}
+          PACKAGE_VERSION: ${{ inputs.version }}
+          DISPLAY_NAME: ${{ inputs.display_name }}
+        run: |
+          ./windows/msix/build-msix.ps1 `
+            -IdentityName $env:IDENTITY_NAME `
+            -Publisher $env:PUBLISHER `
+            -PublisherDisplayName $env:PUBLISHER_DISPLAY_NAME `
+            -Version $env:PACKAGE_VERSION `
+            -DisplayName $env:DISPLAY_NAME
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: anywhere-msix
+          path: windows/msix/out/*.msix
+          if-no-files-found: error

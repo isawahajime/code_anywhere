@@ -1,6 +1,6 @@
 # Builds the desktop app installers for macOS + Windows and uploads them as
-# workflow artifacts. Releases are published manually to the PUBLIC repo
-# (Qurio-Inc/anywhere-releases) so this source repo can stay private:
+# workflow artifacts. Releases are published manually to the releases repo
+# (Qurio-Inc/anywhere-releases), which also hosts the GitHub Pages LP:
 #
 #   gh run download <run-id>
 #   gh release create -R Qurio-Inc/anywhere-releases vX.Y.Z \
@@ -21,6 +21,9 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build-macos:

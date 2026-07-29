@@ -73,19 +73,23 @@ SUDOERS
 "#
     );
 
-    let path = std::env::temp_dir().join("anywhere-setup.sh");
-    std::fs::write(&path, script).map_err(|e| e.to_string())?;
-
+    // Embed the script directly in the `do shell script` line instead of
+    // writing it to a temp file: a file at a predictable path could be
+    // swapped by another process between our write and the user approving
+    // the admin prompt (TOCTOU), piggybacking code into the root execution.
+    let escaped = script
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n");
     let osa = format!(
-        "do shell script \"/bin/sh '{}'\" with administrator privileges \
-         with prompt \"anywhere がスリープ設定を切り替えるための権限を設定します。\"",
-        path.display()
+        "do shell script (\"/bin/sh -c \" & quoted form of \"{escaped}\") \
+         with administrator privileges \
+         with prompt \"anywhere がスリープ設定を切り替えるための権限を設定します。\""
     );
     let out = Command::new("/usr/bin/osascript")
         .args(["-e", &osa])
         .output()
         .map_err(|e| e.to_string())?;
-    let _ = std::fs::remove_file(&path);
 
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);

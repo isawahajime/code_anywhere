@@ -4,7 +4,14 @@ Tauri 製のデスクトップアプリ。1 つのコードベースで macOS / 
 メニューバー（Mac）/ タスクトレイ（Windows）に常駐し、ワンクリックで
 「フタを閉じても止まらないモード」を切り替えられる。
 
-CLI 版（`mac/` / `windows/`）と同じ仕組み・同じ状態を操作するので、併用しても矛盾しない。
+macOS では CLI 版（`mac/`）と同じ仕組み・同じ状態（sudoers ルールと `pmset`）を
+操作するので、併用しても矛盾しない。
+
+**Windows では CLI 版（`windows/`）とアプリを同時に使わないこと。** どちらも同じ
+システム設定（LIDACTION）を書き換えるが、状態の保存先も昇格タスクも別々のため
+（アプリ: `%LOCALAPPDATA%\anywhere` + `anywhere-lid-on/off`、
+CLI: `%USERPROFILE%\.anywhere` + `anywhere-powercfg`）、
+片方で ON にしてもう片方で OFF にすると、元のフタ閉じ設定が正しく戻らないことがある。
 
 ## 構成
 

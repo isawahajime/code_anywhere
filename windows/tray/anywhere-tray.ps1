@@ -18,7 +18,8 @@ Add-Type -AssemblyName System.Drawing
 $ErrorActionPreference = 'SilentlyContinue'
 
 $AnywherePs1  = Join-Path (Split-Path -Parent $PSScriptRoot) 'anywhere.ps1'
-$StateDir     = Join-Path $env:LOCALAPPDATA 'anywhere'
+# Must match $StateDir in anywhere.ps1 (see the MSIX note there).
+$StateDir     = Join-Path $env:USERPROFILE '.anywhere'
 $PidFile      = Join-Path $StateDir 'keepawake.pid'
 $TimerEndFile = Join-Path $StateDir 'timer.end'
 

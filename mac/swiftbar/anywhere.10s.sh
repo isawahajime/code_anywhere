@@ -11,12 +11,19 @@
 export PATH="$HOME/.local/bin:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin"
 
 PID_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/anywhere/caffeinate.pid"
-ANYWHERE_BIN="$HOME/.local/bin/anywhere"
+# Resolve the CLI via PATH (set above), falling back to the default install path.
+ANYWHERE_BIN="$(command -v anywhere || echo "$HOME/.local/bin/anywhere")"
 
+# Keep in sync with is_running / pid_is in mac/anywhere.sh: the command-name
+# check guards against a stale pid file matching a recycled PID after reboot.
 is_running() {
-  [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null
+  local pid
+  [[ -f "$PID_FILE" ]] || return 1
+  pid=$(cat "$PID_FILE")
+  [[ "$(ps -p "$pid" -o comm= 2>/dev/null)" == *caffeinate ]]
 }
 
+# Keep in sync with is_disablesleep_on in mac/anywhere.sh.
 is_disablesleep_on() {
   pmset -g | awk '/SleepDisabled/{print $2; exit}' | grep -qx '1'
 }
@@ -58,7 +65,11 @@ echo "Power: $power_src ($battery_pct)"
 echo "Lid sleep: $lid_state"
 echo "Idle sleep: blocked (caffeinate)"
 echo "---"
-echo "Turn OFF | bash='$ANYWHERE_BIN' param1=off terminal=false refresh=true"
-echo "Show full status in Terminal | bash='$ANYWHERE_BIN' param1=status terminal=true"
+if [[ -x "$ANYWHERE_BIN" ]]; then
+  echo "Turn OFF | bash='$ANYWHERE_BIN' param1=off terminal=false refresh=true"
+  echo "Show full status in Terminal | bash='$ANYWHERE_BIN' param1=status terminal=true"
+else
+  echo "anywhere CLI not found ($ANYWHERE_BIN) | color=red"
+fi
 echo "---"
 echo "Refresh now | refresh=true"

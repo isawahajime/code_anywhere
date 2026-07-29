@@ -145,6 +145,14 @@ function Get-LidAction {
 
 function Test-LidSleepDisabled {
     $lid = Get-LidAction
+    if ($null -eq $lid.AC -and $null -eq $lid.DC) {
+        # Some machines do not report LIDACTION through `powercfg /query` at all
+        # (the setting is absent or hidden in the active scheme) even though
+        # `/setacvalueindex` on it works. Treating that as "not disabled" makes
+        # `on` report failure right after succeeding, and leaves `off` unable to
+        # tell there is anything to undo — so fall back to our own record.
+        return (Test-Path $BackupFile)
+    }
     return ($lid.AC -eq 0 -and $lid.DC -eq 0)
 }
 

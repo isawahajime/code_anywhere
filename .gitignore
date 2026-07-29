@@ -1,13 +1,32 @@
 # Local Claude Code project instructions (not shared)
 CLAUDE.md
+.claude/
 
-# macOS
+# OS junk
 .DS_Store
+Thumbs.db
+
+# Editors
+.vscode/
+.idea/
+*.swp
 
 # Desktop app (Tauri)
-app/node_modules/
+node_modules/
 app/src-tauri/target/
 app/src-tauri/gen/
+dist/
 
-# Claude Code session artifacts
-.claude/
+# Windows Store packaging (build output)
+windows/msix/staging/
+windows/msix/out/
+*.msix
+
+# Secrets / local env (future-proofing — never commit credentials)
+.env
+.env.*
+*.p12
+*.p8
+
+# Design explorations (kept out of the public repo)
+lp/design-concepts/

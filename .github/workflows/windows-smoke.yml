@@ -24,6 +24,9 @@ on:
       - "app/src-tauri/src/main.rs"
       - ".github/workflows/windows-smoke.yml"
 
+permissions:
+  contents: read
+
 jobs:
   smoke:
     runs-on: windows-latest
