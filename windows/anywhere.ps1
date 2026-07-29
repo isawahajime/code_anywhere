@@ -21,7 +21,10 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $ScriptPath   = $PSCommandPath
-$StateDir     = Join-Path $env:LOCALAPPDATA 'anywhere'
+# NOTE: not %LOCALAPPDATA% -- MSIX (Store) installs virtualize AppData writes
+# per-package, but the elevated Scheduled Task runs outside the package
+# context and must see the exact same files.
+$StateDir     = Join-Path $env:USERPROFILE '.anywhere'
 $PidFile      = Join-Path $StateDir 'keepawake.pid'
 $TimerPidFile = Join-Path $StateDir 'timer.pid'
 $TimerEndFile = Join-Path $StateDir 'timer.end'
@@ -30,6 +33,19 @@ $LogFile      = Join-Path $StateDir 'anywhere.log'
 $TaskName     = 'anywhere-powercfg'
 
 New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
+
+# The Scheduled Task must reference a path that survives app updates. MSIX
+# install dirs change every version, so the task targets this stable copy.
+$StableScript = Join-Path $StateDir 'bin\anywhere.ps1'
+
+function Sync-StableScript {
+    if ($ScriptPath -eq $StableScript) { return }
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $StableScript) | Out-Null
+    if (-not (Test-Path $StableScript) -or
+        (Get-FileHash $ScriptPath).Hash -ne (Get-FileHash $StableScript).Hash) {
+        Copy-Item -Path $ScriptPath -Destination $StableScript -Force
+    }
+}
 
 # ---------------------------------------------------------------- helpers ---
 
@@ -99,9 +115,10 @@ function Test-TimerRunning     { return (Test-PidAlive $TimerPidFile) }
 
 # Kill any pending auto-off timer. Safe to call when none is running.
 function Stop-AutoOffTimer {
-    $savedPid = Get-SavedPid $TimerPidFile
-    if ($null -ne $savedPid) {
-        Stop-Process -Id $savedPid -Force -ErrorAction SilentlyContinue
+    # Test-PidAlive guards PID reuse — never Stop-Process an unrelated process
+    # that happens to have inherited a recycled PID from a stale file.
+    if (Test-PidAlive $TimerPidFile) {
+        Stop-Process -Id (Get-SavedPid $TimerPidFile) -Force -ErrorAction SilentlyContinue
     }
     Remove-Item -Path $TimerPidFile, $TimerEndFile -Force -ErrorAction SilentlyContinue
 }
@@ -190,11 +207,25 @@ function Invoke-PowercfgAdmin([string]$Mode) {
         'off' {
             if (Test-Path $BackupFile) {
                 $b = Get-Content $BackupFile -Raw | ConvertFrom-Json
-                & powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION ([int]$b.ac)
-                & powercfg /setdcvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION ([int]$b.dc)
+                # "Do nothing" is never a valid restore target -- neither a null
+                # (written when the lid action could not be read) nor a genuine
+                # 0/0. Restoring it would make `off` a no-op and leave the
+                # machine unable to sleep with no way back. 1 = sleep.
+                $ac = if ($null -ne $b.ac) { [int]$b.ac } else { 1 }
+                $dc = if ($null -ne $b.dc) { [int]$b.dc } else { 1 }
+                if ($ac -eq 0 -and $dc -eq 0) { $ac = 1; $dc = 1 }
+                & powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION $ac
+                & powercfg /setdcvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION $dc
                 & powercfg /setactive SCHEME_CURRENT
                 Remove-Item -Path $BackupFile -Force
-                Write-Log "ADMIN lid setting restored (ac=$($b.ac) dc=$($b.dc))"
+                Write-Log "ADMIN lid setting restored (ac=$ac dc=$dc)"
+            }
+            elseif (Test-LidSleepDisabled) {
+                # Backup lost while the override was in place.
+                & powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 1
+                & powercfg /setdcvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 1
+                & powercfg /setactive SCHEME_CURRENT
+                Write-Log 'ADMIN lid restore: no backup, reset to the default (sleep)'
             }
         }
         default {
@@ -212,7 +243,7 @@ function Invoke-Setup {
     if (-not (Test-Admin)) {
         Write-Host 'Installing the elevated powercfg helper task...'
         Write-KV 'Task:'   $TaskName
-        Write-KV 'Allows:' 'powercfg lid-action override/restore (and nothing else)'
+        Write-KV 'Runs:'   'the anywhere helper script, elevated, to override/restore the lid-close action'
         Write-Host ''
         Write-Host 'A UAC (administrator) prompt will appear ONCE.' -ForegroundColor Yellow
         try {
@@ -233,7 +264,8 @@ function Invoke-Setup {
     }
 
     # --- elevated path: actually register the task ---
-    $psArgs = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$ScriptPath`" __powercfg `$(Arg0)"
+    Sync-StableScript
+    $psArgs = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$StableScript`" __powercfg `$(Arg0)"
     $action    = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $psArgs
     $principal = New-ScheduledTaskPrincipal `
         -UserId ([System.Security.Principal.WindowsIdentity]::GetCurrent().Name) `
@@ -342,7 +374,9 @@ while ($true) {
     $timerNote = ''
     if ($null -ne $durationSec) {
         $endTs = [DateTimeOffset]::Now.ToUnixTimeSeconds() + $durationSec
-        $timerCode = "Start-Sleep -Seconds $durationSec; & '$ScriptPath' off"
+        # Double any single quotes so a path containing ' (legal in Windows
+        # usernames) can't break out of the generated command string.
+        $timerCode = "Start-Sleep -Seconds $durationSec; & '$($ScriptPath.Replace("'", "''"))' off"
         $timerEncoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($timerCode))
         $timerProc = Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -PassThru -ArgumentList `
             '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', $timerEncoded
@@ -493,6 +527,10 @@ Usage:
 }
 
 # ------------------------------------------------------------------ router ---
+
+# Keep the Scheduled Task's stable copy fresh after app updates (no-op when
+# running from the stable copy itself, i.e. inside the task).
+if ($Command -ne '__powercfg') { Sync-StableScript }
 
 switch ($Command) {
     'on'         { Invoke-On $Arg }

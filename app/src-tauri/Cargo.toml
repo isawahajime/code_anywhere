@@ -2,6 +2,9 @@
 name = "anywhere-app"
 version = "0.1.0"
 description = "Keep your laptop working on the go - lid closed, on battery"
+authors = ["Qurio Inc."]
+license = "MIT"
+repository = "https://github.com/Qurio-Inc/code_anywhere"
 edition = "2021"
 
 [build-dependencies]
@@ -11,12 +14,20 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
 tokio = { version = "1", features = ["time"] }
 chrono = "0.4"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.61", features = ["Win32_System_Power", "Win32_Foundation"] }
+windows = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_System_Com",
+  "Win32_System_Power",
+  "Win32_System_Registry",
+  "Win32_System_SystemServices",
+  "Win32_System_Threading",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
 
 [profile.release]
 strip = true

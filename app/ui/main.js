@@ -246,8 +246,11 @@ function render() {
 
   const st = current;
 
-  // View routing (setup as the "first conversation").
-  const showSetup = !st.setup_done;
+  // View routing (setup as the "first conversation") — except while the system
+  // is actually ON. The lid override outlives the app, so after an update, or
+  // if setup ever fails, routing to setup would hide the only control that
+  // turns it off and leave the machine unable to sleep.
+  const showSetup = !st.setup_done && !st.on;
   const target = showSetup ? el.viewSetup : el.viewMain;
   const other = showSetup ? el.viewMain : el.viewSetup;
   other.hidden = true;

@@ -1,0 +1,113 @@
+# Exercises the Windows privileged path on a real Windows machine, because it
+# cannot be tested from a Mac and getting it wrong is invisible until a user
+# installs the build:
+#
+#   anywhere.exe --setup     -> elevates itself (ShellExecuteEx "runas") and
+#                               registers the two Scheduled Tasks
+#   schtasks /run            -> the task runs anywhere.exe --lid on|off elevated
+#   LastTaskResult           -> what that elevated run actually returned
+#
+# The runner is already an administrator with UAC off, so the consent dialog is
+# the one step this cannot cover; everything around it is real.
+#
+# Note: the lid steps assume the runner's power scheme actually carries the
+# LIDACTION setting. If a future runner image drops it, those steps fail with
+# `PowerWrite...failed (rc=2)` in the app log — that is the environment, not the
+# code. The log is printed at the end of every run.
+name: Windows smoke test
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "app/src-tauri/src/platform/win.rs"
+      - "app/src-tauri/src/main.rs"
+      - ".github/workflows/windows-smoke.yml"
+
+jobs:
+  smoke:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+
+      # Debug build: no LTO, and fast. The privileged code is identical.
+      - name: Build
+        working-directory: app/src-tauri
+        run: cargo build
+
+      - name: Setup (elevates and registers the tasks)
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path app/src-tauri/target/debug/anywhere-app.exe
+          $p = Start-Process -FilePath $exe -ArgumentList '--setup' -Wait -PassThru
+          "setup exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "setup failed" }
+          exit 0
+
+      - name: Tasks are registered and point at this exe
+        shell: pwsh
+        run: |
+          foreach ($name in 'anywhere-lid-on', 'anywhere-lid-off') {
+            $task = Get-ScheduledTask -TaskName $name -ErrorAction Stop
+            $action = $task.Actions[0]
+            "$name -> $($action.Execute) $($action.Arguments)"
+            if ($action.Execute -notlike '*anywhere-app.exe') { throw "$name points elsewhere" }
+            if ($task.Principal.RunLevel -ne 'Highest') { throw "$name is not elevated" }
+            if ($task.Settings.DisallowStartIfOnBatteries) { throw "$name would not start on battery" }
+          }
+          Get-Content "$env:LOCALAPPDATA\anywhere\setup.txt"
+          exit 0
+
+      - name: Lid override ON via the task
+        shell: pwsh
+        run: |
+          function Show-Lid($label) {
+            $label
+            powercfg /query SCHEME_CURRENT SUB_BUTTONS LIDACTION 2>&1 | Write-Host
+            $global:LASTEXITCODE = 0
+          }
+          Show-Lid '--- before ---'
+          schtasks /run /tn anywhere-lid-on
+          Start-Sleep -Seconds 6
+          $result = (Get-ScheduledTaskInfo -TaskName anywhere-lid-on).LastTaskResult
+          "elevated helper returned: $result"
+          if ($result -ne 0) { throw "the elevated lid-on helper failed ($result)" }
+          Show-Lid '--- after ---'
+          $backup = "$env:LOCALAPPDATA\anywhere\lid-backup.json"
+          if (-not (Test-Path $backup)) { throw "no backup was written" }
+          Get-Content $backup
+          exit 0
+
+      - name: Lid override OFF via the task
+        shell: pwsh
+        run: |
+          schtasks /run /tn anywhere-lid-off
+          Start-Sleep -Seconds 6
+          $result = (Get-ScheduledTaskInfo -TaskName anywhere-lid-off).LastTaskResult
+          "elevated helper returned: $result"
+          if ($result -ne 0) { throw "the elevated lid-off helper failed ($result)" }
+          '--- restored ---'
+          powercfg /query SCHEME_CURRENT SUB_BUTTONS LIDACTION 2>&1 | Write-Host
+          if (Test-Path "$env:LOCALAPPDATA\anywhere\lid-backup.json") { throw "the backup was not consumed" }
+          exit 0
+
+      - name: App log
+        if: always()
+        shell: pwsh
+        run: |
+          Get-Content "$env:LOCALAPPDATA\anywhere\anywhere.log" -ErrorAction SilentlyContinue
+          exit 0
+
+      - name: Clean up
+        if: always()
+        shell: pwsh
+        run: |
+          schtasks /delete /tn anywhere-lid-on /f 2>&1 | Write-Host
+          schtasks /delete /tn anywhere-lid-off /f 2>&1 | Write-Host
+          exit 0

@@ -7,6 +7,9 @@
 //   lid_restore()       -> restore the user's original lid-close behavior
 //   lid_disabled()      -> current system truth (None = cannot determine)
 //   power_info()        -> (power source label, battery percent)
+//
+// Windows additionally exposes handle_cli(), which serves the elevated
+// relaunches of this same executable (see platform::win).
 
 #[cfg(target_os = "macos")]
 mod mac;

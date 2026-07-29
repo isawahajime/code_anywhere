@@ -383,6 +383,14 @@ fn offer_install_to_applications() {
 }
 
 fn main() {
+    // Windows runs its privileged work by relaunching this same executable
+    // elevated (`--lid on|off`, `--register-tasks`). Those runs do the job and
+    // exit before any UI exists.
+    #[cfg(windows)]
+    if let Some(code) = platform::handle_cli() {
+        std::process::exit(code);
+    }
+
     #[cfg(target_os = "macos")]
     offer_install_to_applications();
 
@@ -411,6 +419,16 @@ fn main() {
                 state.lock().unwrap().fresh_install = fresh;
             }
             let st = read_status(&handle);
+            // The lid override outlives this process. If we come back up while
+            // it is still in place the panel says ON, so make that true again
+            // by re-arming the idle-sleep blocker as well.
+            if st.on {
+                let state = handle.state::<Mutex<AppState>>();
+                let mut guard = state.lock().unwrap();
+                if guard.keepawake.is_none() {
+                    guard.keepawake = platform::KeepAwake::start().ok();
+                }
+            }
             let menu = build_tray_menu(&handle, &st)?;
             let icon_bytes: &[u8] = if st.on { TRAY_ON_PNG } else { TRAY_OFF_PNG };
             let tray = TrayIconBuilder::with_id(TRAY_ID)
