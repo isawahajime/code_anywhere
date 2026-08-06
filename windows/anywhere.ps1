@@ -69,6 +69,19 @@ function Test-Admin {
     return $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
+# Spawn a hidden powershell.exe and return the Process object.
+# ProcessStartInfo with CreateNoWindow, NOT `Start-Process -WindowStyle Hidden`:
+# the latter still flashes a console frame before the new process hides itself,
+# which reads as "a terminal suddenly opened" to users.
+function Start-HiddenPowerShell([string]$Arguments) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName        = 'powershell.exe'
+    $psi.Arguments       = $Arguments
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow  = $true
+    return [System.Diagnostics.Process]::Start($psi)
+}
+
 # Parse "30s" / "30m" / "2h" / "1d" / "90" (bare = seconds) into integer seconds.
 # Returns $null on bad input.
 function ConvertFrom-Duration([string]$Input1) {
@@ -396,8 +409,7 @@ while ($true) {
 }
 '@
         $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($keepAwakeCode))
-        $proc = Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -PassThru -ArgumentList `
-            '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', $encoded
+        $proc = Start-HiddenPowerShell "-NoProfile -ExecutionPolicy Bypass -EncodedCommand $encoded"
         Set-Content -Path $PidFile -Value $proc.Id
     }
     $keepAwakePid = Get-SavedPid $PidFile
@@ -410,8 +422,7 @@ while ($true) {
         # usernames) can't break out of the generated command string.
         $timerCode = "Start-Sleep -Seconds $durationSec; & '$($ScriptPath.Replace("'", "''"))' off"
         $timerEncoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($timerCode))
-        $timerProc = Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -PassThru -ArgumentList `
-            '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', $timerEncoded
+        $timerProc = Start-HiddenPowerShell "-NoProfile -ExecutionPolicy Bypass -EncodedCommand $timerEncoded"
         Set-Content -Path $TimerPidFile -Value $timerProc.Id
         Set-Content -Path $TimerEndFile -Value $endTs
         $timerNote = " (auto-off in $(Format-Duration $durationSec))"
@@ -516,8 +527,7 @@ function Invoke-Tray {
         Write-Host "Tray script not found: $trayScript" -ForegroundColor Red
         exit 1
     }
-    Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList `
-        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', $trayScript
+    [void](Start-HiddenPowerShell "-NoProfile -ExecutionPolicy Bypass -File `"$trayScript`"")
     Write-Host 'Tray app launched. Look for the anywhere icon in the system tray.' -ForegroundColor Green
 }
 

@@ -46,8 +46,14 @@ function Get-BatteryInfo {
 }
 
 function Invoke-Anywhere([string[]]$CliArgs) {
-    $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', $AnywherePs1) + $CliArgs
-    Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -Wait -ArgumentList $argList
+    # ProcessStartInfo with CreateNoWindow, NOT `Start-Process -WindowStyle
+    # Hidden`: the latter flashes a console frame on every menu action.
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName        = 'powershell.exe'
+    $psi.Arguments       = "-NoProfile -ExecutionPolicy Bypass -File `"$AnywherePs1`" " + ($CliArgs -join ' ')
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow  = $true
+    ([System.Diagnostics.Process]::Start($psi)).WaitForExit()
 }
 
 function New-DotIcon([System.Drawing.Color]$Color) {
