@@ -3,7 +3,9 @@
 #
 #   cd app
 #   npm install
-#   npx tauri build --no-bundle     # produces app\src-tauri\target\release\anywhere.exe
+#   npx tauri build --no-bundle     # produces app\src-tauri\target\release\anywhere-app.exe
+#                                   # (renaming to anywhere.exe happens in the
+#                                   #  bundler, which --no-bundle skips)
 #
 # The three identity values come from Partner Center:
 #   (your app) > Product management > Product identity
@@ -40,7 +42,14 @@ $staging = Join-Path $msixDir 'staging'
 $outDir  = Join-Path $msixDir 'out'
 
 if (-not $AppExe) {
-    $AppExe = Join-Path $repoDir 'app\src-tauri\target\release\anywhere.exe'
+    # --no-bundle leaves the cargo binary name; a full `tauri build` renames
+    # it to the product name. Accept whichever exists.
+    $candidates = @(
+        (Join-Path $repoDir 'app\src-tauri\target\release\anywhere-app.exe'),
+        (Join-Path $repoDir 'app\src-tauri\target\release\anywhere.exe')
+    )
+    $AppExe = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $AppExe) { $AppExe = $candidates[0] }
 }
 if (-not (Test-Path $AppExe)) {
     throw "App exe not found: $AppExe  (build first: cd app; npx tauri build --no-bundle)"
