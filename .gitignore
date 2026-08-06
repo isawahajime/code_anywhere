@@ -27,6 +27,13 @@ windows/msix/out/
 .env.*
 *.p12
 *.p8
+*.pfx
+*.cer
+
+# Logs
+*.log
+npm-debug.log*
 
 # Design explorations (kept out of the public repo)
 lp/design-concepts/
+lp/mockups/

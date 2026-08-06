@@ -33,13 +33,18 @@ if command -v SetFile >/dev/null 2>&1; then
   SetFile -a E "$STAGING/anywhere.app"
 fi
 
-# Detach any leftover mount of the same volume name.
-for vol in /Volumes/${VOL_NAME}*; do
+# Detach any leftover mount of OUR volume: the exact name, or the "anywhere 2"
+# style suffix Finder appends to duplicates. A bare ${VOL_NAME}* would also
+# match an unrelated volume that merely starts with "anywhere".
+for vol in "/Volumes/${VOL_NAME}" "/Volumes/${VOL_NAME} "[0-9]*; do
   [[ -d "$vol" ]] && hdiutil detach "$vol" -quiet 2>/dev/null || true
 done
 
+# Size with headroom instead of a fixed number, so a bigger app build never
+# silently turns this line into the failure point.
+SIZE_MB=$(( $(du -sm "$STAGING" | cut -f1) + 16 ))
 hdiutil create -srcfolder "$STAGING" -volname "$VOL_NAME" -fs HFS+ \
-  -format UDRW -size 64m "$RW_DMG" -quiet
+  -format UDRW -size "${SIZE_MB}m" "$RW_DMG" -quiet
 
 MOUNT_OUT=$(hdiutil attach "$RW_DMG" -readwrite -noverify -noautoopen)
 DEVICE=$(echo "$MOUNT_OUT" | awk 'NR==1{print $1}')

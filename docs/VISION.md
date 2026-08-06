@@ -9,7 +9,7 @@ Claude Code のような長時間タスクやビルド・ダウンロードな�
 
 - macOS 版: 実装済み（`mac/`）
 - Windows 版: 実装済み・実機検証中（`windows/`）
-- LP（紹介・ダウンロードページ）: 公開済み（`lp/` — https://qurio-inc.github.io/anywhere-releases/ ）
+- LP（紹介・ダウンロードページ）: 公開済み（`lp/` — https://anywhere.qurio-inc.com/ ）
 
 ## 操作イメージ（Mac / Windows 共通）
 

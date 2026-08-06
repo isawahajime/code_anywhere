@@ -7,6 +7,7 @@
 //   The rule is shared with the anywhere CLI (`/etc/sudoers.d/anywhere`).
 
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const PMSET: &str = "/usr/bin/pmset";
 const SUDO: &str = "/usr/bin/sudo";
@@ -33,15 +34,27 @@ impl Drop for KeepAwake {
     }
 }
 
+/// The sudoers rule does not disappear behind our back, so the positive
+/// answer is cached — this is polled every few seconds by the UI and each
+/// check costs a sudo subprocess. (Mirrors SETUP_OK on the Windows side.)
+static SETUP_OK: AtomicBool = AtomicBool::new(false);
+
 pub fn setup_done() -> bool {
+    if SETUP_OK.load(Ordering::Relaxed) {
+        return true;
+    }
     // `sudo -n -l <cmd>` exits 0 when the command is allowed without a password.
-    Command::new(SUDO)
+    let ok = Command::new(SUDO)
         .args(["-n", "-l", PMSET, "-a", "disablesleep", "1"])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
         .map(|s| s.success())
-        .unwrap_or(false)
+        .unwrap_or(false);
+    if ok {
+        SETUP_OK.store(true, Ordering::Relaxed);
+    }
+    ok
 }
 
 pub fn run_setup() -> Result<(), String> {

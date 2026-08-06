@@ -101,6 +101,13 @@ kill_timer() {
   if is_timer_running; then
     local tpid
     tpid=$(cat "$TIMER_PID_FILE")
+    # When the watcher fires it runs `anywhere off` AS ITS OWN CHILD, so the
+    # watcher is this process's parent — pkill -P would SIGTERM this very run
+    # mid-cleanup. Just clear the files; the watcher exits on its own.
+    if [[ "$tpid" == "$PPID" ]]; then
+      rm -f "$TIMER_PID_FILE" "$TIMER_END_FILE"
+      return 0
+    fi
     pkill -P "$tpid" 2>/dev/null || true
     kill "$tpid" 2>/dev/null || true
   fi
@@ -111,14 +118,17 @@ kill_timer() {
 # kill_timer → spawn → write-pid sequence (which leaks watchers).
 # Uses an atomic mkdir as a lockfile — works on macOS without flock(1).
 acquire_lock() {
-  local tries=50  # 50 × 0.1s = 5s timeout
+  local tries=50 holder  # 50 × 0.1s = 5s timeout
   while ! mkdir "$LOCK_DIR" 2>/dev/null; do
-    # If the holder is gone (crashed), break the lock.
-    if [[ -f "$LOCK_DIR/pid" ]] && ! kill -0 "$(cat "$LOCK_DIR/pid" 2>/dev/null)" 2>/dev/null; then
+    ((tries--)) || { echo "${C_RED}Could not acquire lock at $LOCK_DIR${C_RESET}" >&2; return 1; }
+    # If the holder is gone (crashed), break the lock. Read the pid into a
+    # variable first — the file can vanish between a -f test and a cat, and
+    # `kill -0 ""` would then error and break a LIVE lock.
+    holder=$(cat "$LOCK_DIR/pid" 2>/dev/null || true)
+    if [[ -n "$holder" ]] && ! kill -0 "$holder" 2>/dev/null; then
       rm -rf "$LOCK_DIR"
       continue
     fi
-    ((tries--)) || { echo "${C_RED}Could not acquire lock at $LOCK_DIR${C_RESET}" >&2; return 1; }
     sleep 0.1
   done
   echo "$$" > "$LOCK_DIR/pid"

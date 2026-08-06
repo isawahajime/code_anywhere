@@ -5,14 +5,19 @@
 Claude Code のような長時間タスクやビルドなどのバックグラウンド処理を、
 移動中（バッテリー駆動・フタを閉じた状態）でも止めずに動かし続けるためのツールです。
 
-**[ランディングページ / ダウンロード](https://qurio-inc.github.io/anywhere-releases/)** ・
+*anywhere keeps long-running work (builds, Claude Code sessions, downloads)
+alive while you are on the move — on battery, with the lid closed. It ships as
+a menu-bar / tray app for macOS and Windows, plus standalone CLIs. Docs are
+primarily in Japanese; the code and its comments are in English.*
+
+**[ランディングページ / ダウンロード](https://anywhere.qurio-inc.com/)** ・
 [Releases](https://github.com/Qurio-Inc/anywhere-releases/releases)
 
 | Platform | Status | Directory |
 |---|---|---|
 | macOS CLI + メニューバー | Available | [`mac/`](mac/) |
-| Windows CLI + トレイ | Implemented (実機検証中) | [`windows/`](windows/) |
-| デスクトップアプリ (Mac/Win) | Implemented (Tauri) | [`app/`](app/) |
+| Windows CLI + トレイ | Implemented（実機検証中） | [`windows/`](windows/) |
+| デスクトップアプリ (Mac/Win) | Available (Tauri) | [`app/`](app/) |
 
 ## How it works
 
@@ -42,7 +47,7 @@ code_anywhere/
 
 ## Getting started
 
-- **アプリを使う（推奨）**: [ダウンロード](https://qurio-inc.github.io/anywhere-releases/) —
+- **アプリを使う（推奨）**: [ダウンロード](https://anywhere.qurio-inc.com/) —
   Mac / Windows 共通の GUI 版。仕組みと開発方法は [`app/README.md`](app/README.md)
 - **macOS CLI**: [`mac/README.md`](mac/README.md) — インストール・セットアップ・使い方
 - **Windows CLI**: [`windows/README.md`](windows/README.md) — セットアップ・使い方・テストチェックリスト

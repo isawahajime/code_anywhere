@@ -92,9 +92,18 @@ fn now_ts() -> i64 {
         .unwrap_or(0)
 }
 
+/// Lock the shared state, recovering from poisoning: a panic on another
+/// thread must not wedge the tray app (the state is a couple of Options,
+/// valid regardless of where a holder panicked).
+fn lock_state(app: &AppHandle) -> std::sync::MutexGuard<'_, AppState> {
+    app.state::<Mutex<AppState>>()
+        .inner()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
 fn read_status(app: &AppHandle) -> Status {
-    let state = app.state::<Mutex<AppState>>();
-    let guard = state.lock().unwrap();
+    let guard = lock_state(app);
     let (power_source, battery_percent) = platform::power_info();
     Status {
         on: platform::lid_disabled().unwrap_or(guard.keepawake.is_some()),
@@ -107,9 +116,7 @@ fn read_status(app: &AppHandle) -> Status {
 }
 
 fn cancel_timer(app: &AppHandle) {
-    let state = app.state::<Mutex<AppState>>();
-    let mut guard = state.lock().unwrap();
-    if let Some(t) = guard.timer.take() {
+    if let Some(t) = lock_state(app).timer.take() {
         t.task.abort();
     }
 }
@@ -134,8 +141,7 @@ async fn do_turn_on(app: AppHandle, duration_secs: Option<u64>) -> Result<Status
         .map_err(|e| e.to_string())??;
 
     {
-        let state = app.state::<Mutex<AppState>>();
-        let mut guard = state.lock().unwrap();
+        let mut guard = lock_state(&app);
         if guard.keepawake.is_none() {
             guard.keepawake = Some(platform::KeepAwake::start()?);
         }
@@ -146,16 +152,22 @@ async fn do_turn_on(app: AppHandle, duration_secs: Option<u64>) -> Result<Status
         let app2 = app.clone();
         let task = tauri::async_runtime::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(secs)).await;
-            // Detach ourselves first so turn_off doesn't abort this task
-            // in the middle of the restore.
+            // Detach ourselves first so turn_off doesn't abort this task in
+            // the middle of the restore — but only if the stored handle is
+            // still ours; a concurrent ON may have installed a newer timer.
             {
-                let state = app2.state::<Mutex<AppState>>();
-                state.lock().unwrap().timer = None;
+                let mut guard = lock_state(&app2);
+                if guard.timer.as_ref().map(|t| t.end_ts) == Some(end_ts) {
+                    guard.timer = None;
+                }
             }
             let _ = do_turn_off(app2.clone()).await;
         });
-        let state = app.state::<Mutex<AppState>>();
-        state.lock().unwrap().timer = Some(TimerHandle { end_ts, task });
+        // Abort any timer racing with this one — dropping a handle without
+        // aborting would leave its task alive to fire an unexpected OFF.
+        if let Some(old) = lock_state(&app).timer.replace(TimerHandle { end_ts, task }) {
+            old.task.abort();
+        }
     }
 
     finish_update(&app)
@@ -163,10 +175,7 @@ async fn do_turn_on(app: AppHandle, duration_secs: Option<u64>) -> Result<Status
 
 async fn do_turn_off(app: AppHandle) -> Result<Status, String> {
     cancel_timer(&app);
-    {
-        let state = app.state::<Mutex<AppState>>();
-        state.lock().unwrap().keepawake.take(); // Drop kills the keep-awake.
-    }
+    lock_state(&app).keepawake.take(); // Drop kills the keep-awake.
     let restore = tauri::async_runtime::spawn_blocking(platform::lid_restore)
         .await
         .map_err(|e| e.to_string())?;
@@ -301,8 +310,7 @@ fn spawn_menu_action(app: &AppHandle, id: &str) {
 fn cleanup(app: &AppHandle) {
     // Restore the system only if this app enabled the mode.
     let we_enabled = {
-        let state = app.state::<Mutex<AppState>>();
-        let mut guard = state.lock().unwrap();
+        let mut guard = lock_state(app);
         if let Some(t) = guard.timer.take() {
             t.task.abort();
         }
@@ -349,10 +357,12 @@ fn offer_install_to_applications() {
     let dest = "/Applications/anywhere.app";
     // Ask any running copy to quit so the bundle can be replaced safely
     // (it restores the power settings on the way out).
+    // Long enough for that copy's Exit handler to restore power settings.
+    const QUIT_GRACE: std::time::Duration = std::time::Duration::from_millis(800);
     let _ = Command::new("/usr/bin/osascript")
         .args(["-e", r#"tell application "anywhere" to quit"#])
         .status();
-    std::thread::sleep(std::time::Duration::from_millis(800));
+    std::thread::sleep(QUIT_GRACE);
 
     let _ = Command::new("/bin/rm").args(["-rf", dest]).status();
     let copied = Command::new("/usr/bin/ditto")
@@ -370,7 +380,12 @@ fn offer_install_to_applications() {
         let eject_cmd = bundle
             .parent()
             .filter(|p| p.to_string_lossy().starts_with("/Volumes/"))
-            .map(|p| format!("; /bin/sleep 1; /usr/bin/hdiutil detach '{}' -quiet || true", p.display()))
+            .map(|p| {
+                // Escape ' so a volume name containing one can't break out of
+                // the single-quoted sh string.
+                let vol = p.display().to_string().replace('\'', r"'\''");
+                format!("; /bin/sleep 1; /usr/bin/hdiutil detach '{vol}' -quiet || true")
+            })
             .unwrap_or_default();
         let relauncher = format!(
             "while /bin/kill -0 {pid} 2>/dev/null; do /bin/sleep 0.2; done; /usr/bin/open '{dest}'{eject_cmd}",
@@ -414,17 +429,13 @@ fn main() {
 
             let handle = app.handle().clone();
             let fresh = check_fresh_install(&handle);
-            {
-                let state = handle.state::<Mutex<AppState>>();
-                state.lock().unwrap().fresh_install = fresh;
-            }
+            lock_state(&handle).fresh_install = fresh;
             let st = read_status(&handle);
             // The lid override outlives this process. If we come back up while
             // it is still in place the panel says ON, so make that true again
             // by re-arming the idle-sleep blocker as well.
             if st.on {
-                let state = handle.state::<Mutex<AppState>>();
-                let mut guard = state.lock().unwrap();
+                let mut guard = lock_state(&handle);
                 if guard.keepawake.is_none() {
                     guard.keepawake = platform::KeepAwake::start().ok();
                 }

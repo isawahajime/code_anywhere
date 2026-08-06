@@ -31,7 +31,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use windows::core::{GUID, PCWSTR};
-use windows::Win32::Foundation::{CloseHandle, HLOCAL, LocalFree};
+use windows::Win32::Foundation::{CloseHandle, HLOCAL, LocalFree, WAIT_TIMEOUT};
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::Power::{
     PowerGetActiveScheme, PowerReadACValueIndex, PowerReadDCValueIndex, PowerSetActiveScheme,
@@ -165,7 +165,14 @@ fn run_elevated(params: &str, timeout_ms: u32) -> Result<u32, String> {
             if info.hProcess.is_invalid() {
                 return Err(with_log_hint("管理者権限のプロセスを起動できませんでした"));
             }
-            WaitForSingleObject(info.hProcess, timeout_ms);
+            // On timeout GetExitCodeProcess would report STILL_ACTIVE (259)
+            // as if it were an exit code — say what actually happened instead
+            // (the elevated process is still running at this point).
+            if WaitForSingleObject(info.hProcess, timeout_ms) == WAIT_TIMEOUT {
+                let _ = CloseHandle(info.hProcess);
+                log("run_elevated: timed out waiting for the elevated process");
+                return Err(with_log_hint("管理者権限の処理が時間内に完了しませんでした"));
+            }
             let mut code = 0u32;
             let _ = GetExitCodeProcess(info.hProcess, &mut code);
             let _ = CloseHandle(info.hProcess);
@@ -642,6 +649,12 @@ pub fn run_setup() -> Result<(), String> {
     } else {
         format!("{domain}\\{name}")
     };
+    // The name is embedded in a quoted command line (and in task XML, which
+    // is escaped separately). Windows forbids `"` in account names, so one
+    // here means the environment is lying — refuse rather than mis-parse.
+    if user.contains('"') {
+        return Err("ユーザー名に使用できない文字が含まれています".into());
+    }
     log(&format!("setup: registering tasks for {user}"));
 
     let params = format!("--register-tasks \"{user}\" \"{}\"", dir.display());

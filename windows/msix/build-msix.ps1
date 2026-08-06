@@ -7,9 +7,9 @@
 #     Package/Properties/PublisherDisplayName -> -PublisherDisplayName
 #
 # Example:
-#   .\build-msix.ps1 -IdentityName '12345TomokiXxx.AnywhereForWindows' `
+#   .\build-msix.ps1 -IdentityName '12345YourName.AnywhereForWindows' `
 #                    -Publisher 'CN=AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE' `
-#                    -PublisherDisplayName 'Tomoki Xxx' `
+#                    -PublisherDisplayName 'Your Name' `
 #                    -Version 1.0.0.0
 #
 # No signing needed: the Store re-signs MSIX packages after certification.

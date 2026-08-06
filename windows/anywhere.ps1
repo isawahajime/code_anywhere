@@ -32,6 +32,10 @@ $BackupFile   = Join-Path $StateDir 'lid-backup.json'
 $LogFile      = Join-Path $StateDir 'anywhere.log'
 $TaskName     = 'anywhere-powercfg'
 
+# Sanity cap for auto-off duration: beyond 30 days a timer is almost
+# certainly a typo (e.g. "300h" for "30m").
+$MaxDurationSec = [int64]30 * 86400
+
 New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
 
 # The Scheduled Task must reference a path that survives app updates. MSIX
@@ -69,7 +73,10 @@ function Test-Admin {
 # Returns $null on bad input.
 function ConvertFrom-Duration([string]$Input1) {
     if ($Input1 -match '^([0-9]+)([smhd]?)$') {
-        $num = [int64]$Matches[1]
+        # TryParse instead of a cast: an absurdly long number would make the
+        # cast throw under $ErrorActionPreference = 'Stop'.
+        $num = [int64]0
+        if (-not [int64]::TryParse($Matches[1], [ref]$num)) { return $null }
         $unit = $Matches[2]
         if ($unit -eq '') { $unit = 's' }
         switch ($unit) {
@@ -115,10 +122,14 @@ function Test-TimerRunning     { return (Test-PidAlive $TimerPidFile) }
 
 # Kill any pending auto-off timer. Safe to call when none is running.
 function Stop-AutoOffTimer {
+    # When the timer fires it runs `& '<script>' off` IN ITS OWN PROCESS, so
+    # the saved timer PID is $PID itself here — killing it would terminate
+    # this run before the lid setting is restored. Just clear the files.
+    $savedPid = Get-SavedPid $TimerPidFile
     # Test-PidAlive guards PID reuse — never Stop-Process an unrelated process
     # that happens to have inherited a recycled PID from a stale file.
-    if (Test-PidAlive $TimerPidFile) {
-        Stop-Process -Id (Get-SavedPid $TimerPidFile) -Force -ErrorAction SilentlyContinue
+    if ($null -ne $savedPid -and $savedPid -ne $PID -and (Test-PidAlive $TimerPidFile)) {
+        Stop-Process -Id $savedPid -Force -ErrorAction SilentlyContinue
     }
     Remove-Item -Path $TimerPidFile, $TimerEndFile -Force -ErrorAction SilentlyContinue
 }
@@ -335,6 +346,10 @@ function Invoke-On([string]$DurationArg) {
             Write-Host 'Duration must be > 0' -ForegroundColor Red
             exit 1
         }
+        if ($durationSec -gt $MaxDurationSec) {
+            Write-Host "Duration too large (max $(Format-Duration $MaxDurationSec))" -ForegroundColor Red
+            exit 1
+        }
     }
 
     if (-not (Test-TaskInstalled)) {
@@ -343,11 +358,20 @@ function Invoke-On([string]$DurationArg) {
         exit 1
     }
 
-    # A new `anywhere on ...` always supersedes any pending auto-off timer.
-    Stop-AutoOffTimer
+    # Only replace the timer when a new duration is given. Bare `on` must not
+    # silently cancel a pending auto-off (matches the mac CLI's behavior).
+    if ($null -ne $durationSec) {
+        Stop-AutoOffTimer
+    }
 
     if ((Test-KeepAwakeRunning) -and (Test-LidSleepDisabled) -and ($null -eq $durationSec)) {
-        Write-Host "Anywhere mode is already ON (PID $(Get-SavedPid $PidFile))" -ForegroundColor Yellow
+        $timerState = ''
+        if ((Test-TimerRunning) -and (Test-Path $TimerEndFile)) {
+            $endTs = [int64](Get-Content $TimerEndFile -Raw).Trim()
+            $remaining = $endTs - [DateTimeOffset]::Now.ToUnixTimeSeconds()
+            $timerState = " (auto-off in $(Format-Duration $remaining))"
+        }
+        Write-Host "Anywhere mode is already ON (PID $(Get-SavedPid $PidFile))$timerState" -ForegroundColor Yellow
         return
     }
 

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Main panel window: core APIs only (events, window, tray menus). The app-specific commands (status/setup/turn_on/turn_off) are Rust-side and not ACL-gated.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

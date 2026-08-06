@@ -35,13 +35,15 @@ fi
 
 # --- Mode is ON: render menu bar item ---
 
-# Battery info
+# Battery info (desktop Macs report no battery — fall back to "n/a",
+# matching current_battery_pct in mac/anywhere.sh)
 battery_pct=$(pmset -g batt | grep -Eo '[0-9]+%' | head -1)
+battery_pct="${battery_pct:-n/a}"
 power_src=$(pmset -g batt | awk -F"'" 'NR==1{print $2}')
 
 # Color depends on battery level (warn red below 20%)
 pct_num="${battery_pct%\%}"
-if [[ "$power_src" == "Battery Power" && -n "$pct_num" && "$pct_num" -lt 20 ]]; then
+if [[ "$power_src" == "Battery Power" && "$pct_num" =~ ^[0-9]+$ && "$pct_num" -lt 20 ]]; then
   bar_color="red"
 else
   bar_color="orange"

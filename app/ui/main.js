@@ -390,7 +390,8 @@ async function selectDuration(btn) {
   el.segThumb.style.transform = `translateX(${index * 100}%)`;
 
   // While ON, changing the selection re-arms the timer immediately —
-  // the choice takes effect now, quietly.
+  // the choice takes effect now, quietly. Re-tapping the already-selected
+  // chip restarts its countdown from the top (deliberate: "another 30min").
   if (current?.on && !busy) {
     busy = true;
     try {
@@ -432,12 +433,17 @@ el.seg.addEventListener("click", (e) => {
   if (btn) selectDuration(btn);
 });
 
-listen("status-changed", (e) => refresh(e.payload));
-listen("action-failed", (e) => {
+// A rejected listen() means misconfigured event permissions — surface it
+// instead of silently missing every update from the tray.
+const onEvent = (name, handler) =>
+  listen(name, handler).catch((e) => toast(errorText(e)));
+
+onEvent("status-changed", (e) => refresh(e.payload));
+onEvent("action-failed", (e) => {
   if (e.payload) toast(errorText(e.payload));
 });
 // Tray menu: replay the tutorial on demand.
-listen("show-onboarding", () => {
+onEvent("show-onboarding", () => {
   if (!ob.active) {
     entered = false;
     ob.start();
