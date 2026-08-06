@@ -1,6 +1,6 @@
 [package]
 name = "anywhere-app"
-version = "0.1.1"
+version = "0.1.2"
 description = "Keep your laptop working on the go - lid closed, on battery"
 authors = ["Qurio Inc."]
 license = "MIT"
