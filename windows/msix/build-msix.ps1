@@ -1,16 +1,20 @@
-# Builds the Store-ready MSIX package. Run this on Windows (PowerShell 5.1+).
+# Builds the Store-ready MSIX package for the desktop app (Tauri).
+# Run on Windows (PowerShell 5.1+) after building the app:
+#
+#   cd app
+#   npm install
+#   npx tauri build --no-bundle     # produces app\src-tauri\target\release\anywhere.exe
 #
 # The three identity values come from Partner Center:
 #   (your app) > Product management > Product identity
-#     Package/Identity/Name                -> -IdentityName
-#     Package/Identity/Publisher           -> -Publisher      (looks like "CN=XXXX-...")
+#     Package/Identity/Name                   -> -IdentityName
+#     Package/Identity/Publisher              -> -Publisher      (looks like "CN=XXXX-...")
 #     Package/Properties/PublisherDisplayName -> -PublisherDisplayName
 #
 # Example:
-#   .\build-msix.ps1 -IdentityName '12345YourName.AnywhereForWindows' `
+#   .\build-msix.ps1 -IdentityName '12345YourName.anywhere' `
 #                    -Publisher 'CN=AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE' `
-#                    -PublisherDisplayName 'Your Name' `
-#                    -Version 1.0.0.0
+#                    -PublisherDisplayName 'Your Name'
 #
 # No signing needed: the Store re-signs MSIX packages after certification.
 param(
@@ -18,9 +22,12 @@ param(
     [Parameter(Mandatory)][string]$Publisher,
     [Parameter(Mandatory)][string]$PublisherDisplayName,
     # Store rule: the 4th (revision) part must be 0.
-    [string]$Version = '1.0.0.0',
+    # Default: app version from tauri.conf.json + ".0".
+    [string]$Version = '',
     # Must exactly match the app name reserved in Partner Center.
-    [string]$DisplayName = 'Anywhere for windows'
+    [string]$DisplayName = 'anywhere',
+    # Pre-built Tauri exe. Default: the release build output.
+    [string]$AppExe = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,21 +39,23 @@ $iconDir = Join-Path $repoDir 'app\src-tauri\icons'
 $staging = Join-Path $msixDir 'staging'
 $outDir  = Join-Path $msixDir 'out'
 
-# --- compile the two launcher exes with the preinstalled .NET Framework csc ---
-$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-if (-not (Test-Path $csc)) { throw "csc.exe not found at $csc" }
+if (-not $AppExe) {
+    $AppExe = Join-Path $repoDir 'app\src-tauri\target\release\anywhere.exe'
+}
+if (-not (Test-Path $AppExe)) {
+    throw "App exe not found: $AppExe  (build first: cd app; npx tauri build --no-bundle)"
+}
+
+if (-not $Version) {
+    $conf = Get-Content (Join-Path $repoDir 'app\src-tauri\tauri.conf.json') -Raw | ConvertFrom-Json
+    $Version = "$($conf.version).0"
+}
 
 Remove-Item -Recurse -Force $staging -ErrorAction SilentlyContinue
-New-Item -ItemType Directory -Force -Path $staging, (Join-Path $staging 'tray'), (Join-Path $staging 'Assets'), $outDir | Out-Null
+New-Item -ItemType Directory -Force -Path $staging, (Join-Path $staging 'Assets'), $outDir | Out-Null
 
-& $csc /nologo /target:exe    "/out:$staging\anywhere.exe"     (Join-Path $msixDir 'src\anywhere-cli.cs')
-if ($LASTEXITCODE -ne 0) { throw 'csc failed: anywhere-cli.cs' }
-& $csc /nologo /target:winexe "/out:$staging\AnywhereTray.exe" (Join-Path $msixDir 'src\AnywhereTray.cs')
-if ($LASTEXITCODE -ne 0) { throw 'csc failed: AnywhereTray.cs' }
-
-# --- stage scripts and assets ---
-Copy-Item (Join-Path $winDir 'anywhere.ps1') $staging
-Copy-Item (Join-Path $winDir 'tray\anywhere-tray.ps1') (Join-Path $staging 'tray')
+# --- stage the app and assets ---
+Copy-Item $AppExe (Join-Path $staging 'anywhere.exe')
 foreach ($logo in 'Square44x44Logo.png', 'Square150x150Logo.png', 'StoreLogo.png') {
     Copy-Item (Join-Path $iconDir $logo) (Join-Path $staging 'Assets')
 }

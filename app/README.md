@@ -9,8 +9,8 @@ macOS では CLI 版（`mac/`）と同じ仕組み・同じ状態（sudoers ル�
 
 **Windows では CLI 版（`windows/`）とアプリを同時に使わないこと。** どちらも同じ
 システム設定（LIDACTION）を書き換えるが、状態の保存先も昇格タスクも別々のため
-（アプリ: `%LOCALAPPDATA%\anywhere` + `anywhere-lid-on/off`、
-CLI: `%USERPROFILE%\.anywhere` + `anywhere-powercfg`）、
+（アプリ: `%USERPROFILE%\.anywhere\app` + `anywhere-lid-on/off`、
+CLI: `%USERPROFILE%\.anywhere` 直下 + `anywhere-powercfg`）、
 片方で ON にしてもう片方で OFF にすると、元のフタ閉じ設定が正しく戻らないことがある。
 
 ## 構成
@@ -36,7 +36,7 @@ app/
 |---|---|---|
 | アイドルスリープ抑止 | `caffeinate -dimu -w <自PID>`（アプリが死ねば自動解除） | 常駐スレッドが `SetThreadExecutionState` を再要求 |
 | フタ閉じスリープ抑止 | `sudo -n pmset -a disablesleep 1`（初回に sudoers ルールを管理者プロンプトで設置） | Scheduled Task `anywhere-lid-on/off` が**アプリ自身**を昇格実行し LIDACTION を書き換え（初回に UAC 1回で登録） |
-| 復元の安全性 | OFF・アプリ終了時に `disablesleep 0` | 元のフタ閉じ設定をバックアップし OFF で復元（`%LOCALAPPDATA%\anywhere\lid-backup.json`） |
+| 復元の安全性 | OFF・アプリ終了時に `disablesleep 0` | 元のフタ閉じ設定をバックアップし OFF で復元（`%USERPROFILE%\.anywhere\app\lid-backup.json`） |
 
 - ON 状態の判定はアプリ内フラグではなく**システムの実状態**（pmset / Win32 電源API）を読む
 - アプリを終了すると、アプリが ON にしていた場合のみ元の設定に復元する
@@ -66,7 +66,8 @@ CI の Windows ランナーがちょうどこの「powercfg が LIDACTION を返
 `ADMIN lid backup saved from the system (ac=1 dc=1)` で確認できる）。
 この差がそのまま今回の不具合の中身なので、テキスト解析には戻さないこと。
 - タスクが動かない環境では、その場で UAC を出す直接昇格にフォールバックする
-- 各ステップは `%LOCALAPPDATA%\anywhere\anywhere.log` に記録される
+- 各ステップは `%USERPROFILE%\.anywhere\app\anywhere.log` に記録される
+  （v0.1.2 以前の `%LOCALAPPDATA%\anywhere` からは初回起動時に自動移行）
 
 OFF は必ず「フタを閉じたらスリープする状態」で終わる。バックアップが壊れている・
 失われている場合や、元の設定自体が「何もしない」だった場合は Windows 既定値

@@ -405,6 +405,9 @@ fn main() {
     if let Some(code) = platform::handle_cli() {
         std::process::exit(code);
     }
+    // Pick up state from pre-v0.1.3 installs (%LOCALAPPDATA%\anywhere).
+    #[cfg(windows)]
+    platform::migrate_state_dir();
 
     #[cfg(target_os = "macos")]
     offer_install_to_applications();

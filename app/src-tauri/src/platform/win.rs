@@ -51,7 +51,11 @@ const TASK_OFF: &str = "anywhere-lid-off";
 
 /// Bumped whenever the shape of the installed tasks changes, so an upgrade
 /// re-runs setup instead of driving tasks that point at the old helper.
-const MARKER_VERSION: &str = "tasks-v2";
+/// v3: state moved to %USERPROFILE%\.anywhere\app and tasks now run a stable
+/// copy of the exe (MSIX installs get a new path every version, and MSIX
+/// virtualizes %LOCALAPPDATA% writes while the elevated task runs outside
+/// the package context and would see different files).
+const MARKER_VERSION: &str = "tasks-v3";
 
 /// LIDACTION values: 0 = do nothing, 1 = sleep (the Windows default),
 /// 2 = hibernate, 3 = shut down.
@@ -68,12 +72,76 @@ const HRESULT_CANCELLED: i32 = -2147023673;
 /// %LOCALAPPDATA% is a different profile entirely.
 static STATE_OVERRIDE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
+/// NOT %LOCALAPPDATA% — MSIX (Store) installs virtualize AppData writes
+/// per-package, but the elevated tasks run outside the package context and
+/// must see the exact same files. %USERPROFILE%\.anywhere is shared with the
+/// CLI scripts; the app keeps its own `app` subfolder to avoid file clashes.
 fn state_dir() -> PathBuf {
     if let Some(dir) = STATE_OVERRIDE.get() {
         return dir.clone();
     }
-    let base = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".into());
-    PathBuf::from(base).join("anywhere")
+    let base = std::env::var("USERPROFILE").unwrap_or_else(|_| ".".into());
+    PathBuf::from(base).join(".anywhere").join("app")
+}
+
+/// One-time migration from the pre-v0.1.3 location (%LOCALAPPDATA%\anywhere),
+/// so an upgrade keeps the lid backup, log, and setup marker. Called once on
+/// normal launch; a failed rename just means setup runs again.
+pub fn migrate_state_dir() {
+    let Ok(local) = std::env::var("LOCALAPPDATA") else {
+        return;
+    };
+    let old = PathBuf::from(local).join("anywhere");
+    let new = state_dir();
+    if old.is_dir() && !new.exists() {
+        if let Some(parent) = new.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if std::fs::rename(&old, &new).is_ok() {
+            log("migrated state from %LOCALAPPDATA%\\anywhere");
+        }
+    }
+}
+
+/// Where the Scheduled Tasks point: a stable copy of this exe that survives
+/// app updates (MSIX install paths change every version). Mirrors the CLI's
+/// `bin\anywhere.ps1` stable-copy design, with the same documented tradeoff:
+/// the copy is user-writable, so the elevated tasks are not a security
+/// boundary against same-user malware (see windows/README.md).
+fn stable_exe() -> PathBuf {
+    state_dir().join("bin").join("anywhere-helper.exe")
+}
+
+/// Keep the stable copy in sync with the running exe. Compares length +
+/// mtime instead of hashing 10+ MB on every launch. A sharing violation
+/// (an elevated task is running the copy right now) is left for next time.
+fn sync_stable_exe() -> Result<PathBuf, String> {
+    let cur = std::env::current_exe().map_err(|e| e.to_string())?;
+    let dest = stable_exe();
+    if cur == dest {
+        return Ok(dest);
+    }
+    let needs_copy = match (std::fs::metadata(&cur), std::fs::metadata(&dest)) {
+        (Ok(a), Ok(b)) => {
+            a.len() != b.len()
+                || match (a.modified(), b.modified()) {
+                    (Ok(am), Ok(bm)) => am > bm,
+                    _ => true,
+                }
+        }
+        _ => true,
+    };
+    if needs_copy {
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        std::fs::copy(&cur, &dest).map_err(|e| {
+            log(&format!("stable-exe copy failed: {e}"));
+            format!("ヘルパーの配置に失敗しました: {e}")
+        })?;
+        log("stable exe copy refreshed");
+    }
+    Ok(dest)
 }
 
 fn backup_file() -> PathBuf {
@@ -406,8 +474,9 @@ fn marker_file() -> PathBuf {
     state_dir().join("setup.txt")
 }
 
-/// The marker records which executable the installed tasks point at, so a
-/// moved/reinstalled app re-registers instead of driving a dangling task.
+/// The marker records which executable the installed tasks point at (the
+/// stable copy), so a moved state dir or format change re-registers instead
+/// of driving a dangling task.
 fn marker_matches() -> bool {
     let Ok(text) = std::fs::read_to_string(marker_file()) else {
         return false;
@@ -417,19 +486,20 @@ fn marker_matches() -> bool {
         return false;
     }
     let recorded = lines.next().unwrap_or_default();
-    let exe = std::env::current_exe()
-        .map(|p| p.display().to_string())
-        .unwrap_or_default();
-    !exe.is_empty() && recorded.eq_ignore_ascii_case(&exe)
+    let expected = stable_exe().display().to_string();
+    recorded.eq_ignore_ascii_case(&expected) && stable_exe().is_file()
 }
 
 // ------------------------------------------------------------- elevated ----
 
 /// Runs elevated (from the UAC prompt at setup). Registers both tasks.
 fn register_tasks(user: &str) -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let dir = state_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    // Tasks target the stable copy, not this (elevated) process's own path —
+    // MSIX install paths change every update. The non-elevated side already
+    // synced the copy; doing it again here is a cheap no-op safeguard.
+    let exe = sync_stable_exe()?;
 
     for (name, mode) in [(TASK_ON, "on"), (TASK_OFF, "off")] {
         let xml_path = dir.join(format!("{name}.xml"));
@@ -636,6 +706,10 @@ pub fn setup_done() -> bool {
 pub fn run_setup() -> Result<(), String> {
     let dir = state_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+
+    // Place the stable copy while still running as the plain user, so the
+    // file is owned by them and the elevated side only has to verify it.
+    sync_stable_exe()?;
 
     // The elevated process may run as a different (admin) account, so both the
     // account the tasks belong to and the folder they read/write are passed in

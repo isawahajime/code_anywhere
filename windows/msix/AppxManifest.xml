@@ -1,20 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Template manifest for the Microsoft Store MSIX package.
+  Template manifest for the Microsoft Store MSIX package (desktop app).
   __PLACEHOLDERS__ are filled in by build-msix.ps1 with the values shown on
   Partner Center > (your app) > Product management > Product identity.
 -->
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
          xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
-         xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
-         xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-         IgnorableNamespaces="uap uap3 desktop rescap">
+         IgnorableNamespaces="uap rescap">
 
   <Identity Name="__IDENTITY_NAME__"
             Publisher="__PUBLISHER__"
             Version="__VERSION__"
-            ProcessorArchitecture="neutral" />
+            ProcessorArchitecture="x64" />
 
   <Properties>
     <DisplayName>__DISPLAY_NAME__</DisplayName>
@@ -32,20 +30,16 @@
   </Resources>
 
   <Applications>
-    <Application Id="AnywhereTray" Executable="AnywhereTray.exe" EntryPoint="Windows.FullTrustApplication">
+    <!-- The Tauri tray app itself. State lives in %USERPROFILE%\.anywhere\app
+         and the elevated tasks run a stable copy of the exe, so MSIX file
+         virtualization and per-version install paths are not a problem
+         (see app/src-tauri/src/platform/win.rs). -->
+    <Application Id="Anywhere" Executable="anywhere.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements DisplayName="__DISPLAY_NAME__"
-                          Description="Keep your laptop awake with the lid closed, so remote sessions and long jobs keep running anywhere."
+                          Description="Keep your laptop working with the lid closed, so long-running jobs keep going anywhere."
                           BackgroundColor="transparent"
                           Square150x150Logo="Assets\Square150x150Logo.png"
                           Square44x44Logo="Assets\Square44x44Logo.png" />
-      <Extensions>
-        <!-- Lets users type `anywhere on` in any terminal after install. -->
-        <uap3:Extension Category="windows.appExecutionAlias" Executable="anywhere.exe" EntryPoint="Windows.FullTrustApplication">
-          <uap3:AppExecutionAlias>
-            <desktop:ExecutionAlias Alias="anywhere.exe" />
-          </uap3:AppExecutionAlias>
-        </uap3:Extension>
-      </Extensions>
     </Application>
   </Applications>
 
