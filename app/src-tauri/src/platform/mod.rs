@@ -8,6 +8,9 @@
 //   lid_disabled()      -> current system truth (None = cannot determine)
 //   power_info()        -> (power source label, battery percent)
 //
+// macOS additionally exposes lid_closed(), should_sleep_after_restore() and
+// sleep_now(), used to put a closed-lid machine to sleep after OFF.
+//
 // Windows additionally exposes handle_cli(), which serves the elevated
 // relaunches of this same executable (see platform::win).
 

@@ -199,6 +199,21 @@
           <span class="row-label">自動OFF</span>
           <span class="row-value" id="d-timer">なし</span>
         </div>
+        <div class="row">
+          <svg class="row-icon" viewBox="0 0 20 20" aria-hidden="true">
+            <rect x="2" y="6" width="13" height="8" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.5"/>
+            <path d="M17.2 8.6v2.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            <rect x="4" y="8" width="2.4" height="4" rx="0.8" fill="currentColor"/>
+          </svg>
+          <label class="row-label" for="battery-threshold">残量が下回ったら OFF・スリープ</label>
+          <select class="row-select" id="battery-threshold" aria-label="バッテリー残量のしきい値">
+            <option value="0">しない</option>
+            <option value="10">10%</option>
+            <option value="20">20%</option>
+            <option value="30">30%</option>
+            <option value="40">40%</option>
+          </select>
+        </div>
         <div class="row warn-row" id="warn-row" hidden>
           <svg class="row-icon" viewBox="0 0 20 20" aria-hidden="true">
             <path d="M10 3 18 16.4H2z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>

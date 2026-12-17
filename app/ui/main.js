@@ -26,6 +26,7 @@ const el = {
   warnRow: $("warn-row"),
   warnText: $("warn-text"),
   batteryLevel: $("battery-level"),
+  batteryThreshold: $("battery-threshold"),
   toast: $("toast"),
 };
 
@@ -296,6 +297,11 @@ function render() {
 
   renderTimer();
 
+  // Don't fight the user while they have the picker open.
+  if (document.activeElement !== el.batteryThreshold) {
+    el.batteryThreshold.value = String(st.battery_threshold ?? 0);
+  }
+
   // Quiet caution, only when it matters.
   const lowBattery =
     st.on && st.power_source === "バッテリー" && pct != null && pct < 20;
@@ -409,6 +415,23 @@ async function selectDuration(btn) {
   }
 }
 
+async function setBatteryThreshold() {
+  const percent = Number(el.batteryThreshold.value);
+  try {
+    await refresh(await invoke("set_battery_threshold", { percent }));
+    el.batteryThreshold.blur();
+    toast(
+      percent > 0
+        ? `バッテリー駆動で残量が ${percent}% を下回ったら、OFF にしてスリープします`
+        : "残量による自動OFFを無効にしました"
+    );
+  } catch (e) {
+    toast(errorText(e));
+    el.batteryThreshold.blur();
+    await refresh();
+  }
+}
+
 async function runSetup() {
   if (busy) return;
   busy = true;
@@ -428,6 +451,7 @@ async function runSetup() {
 
 el.orb.addEventListener("click", toggle);
 el.btnSetup.addEventListener("click", runSetup);
+el.batteryThreshold.addEventListener("change", setBatteryThreshold);
 el.seg.addEventListener("click", (e) => {
   const btn = e.target.closest(".seg-item");
   if (btn) selectDuration(btn);
@@ -441,6 +465,9 @@ const onEvent = (name, handler) =>
 onEvent("status-changed", (e) => refresh(e.payload));
 onEvent("action-failed", (e) => {
   if (e.payload) toast(errorText(e.payload));
+});
+onEvent("notice", (e) => {
+  if (e.payload) toast(String(e.payload));
 });
 // Tray menu: replay the tutorial on demand.
 onEvent("show-onboarding", () => {

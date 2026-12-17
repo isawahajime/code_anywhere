@@ -462,6 +462,16 @@ body.is-on .orb .bolt {
 }
 .row-value.accent { color: var(--accent); }
 .row-value.dim    { color: var(--text-3); font-weight: 400; }
+.row-select {
+  margin-left: auto;
+  font: inherit;
+  font-weight: 500;
+  color: var(--text);
+  background: var(--fill);
+  border: 0;
+  border-radius: 7px;
+  padding: 3px 6px;
+}
 
 /* value micro-swap */
 .tick { animation: tick 320ms var(--ease-out); }
